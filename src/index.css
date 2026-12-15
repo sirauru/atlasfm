@@ -1,0 +1,45 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Once UI Obsidian token system */
+  --once-bg-page: #0a0a0c;
+  --once-bg-surface: #121216;
+  --once-bg-elevated: #17171d;
+  --once-bg-glass: rgba(18, 18, 22, 0.82);
+  --once-border-hairline: rgba(255, 255, 255, 0.08);
+  --once-border-strong: rgba(255, 255, 255, 0.14);
+  --once-text-primary: #f4f4f6;
+  --once-text-secondary: #a1a1aa;
+  --once-text-muted: #71717a;
+  --once-accent: #e07a3f;
+  --once-accent-soft: rgba(224, 122, 63, 0.14);
+  --once-radius-lg: 16px;
+  --once-radius-md: 12px;
+  --once-radius-sm: 8px;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--once-bg-page);
+    color: var(--once-text-primary);
+    font-family: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: 0.005em;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  .font-mono-tabular {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}

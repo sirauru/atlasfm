@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { AudioEngine } from './components/AudioEngine';
 import { DiscoveryCratePanel } from './components/DiscoveryCratePanel';
+import { PlayerDock } from './components/PlayerDock';
+import { TurntableDeck } from './components/TurntableDeck';
 import { usePlayerStore } from './store/usePlayerStore';
 
 export default function App() {
@@ -11,7 +13,7 @@ export default function App() {
   }, [fetchStations]);
 
   return (
-    <div className="relative min-h-screen w-full max-w-full bg-[var(--once-bg-page)] text-[var(--once-text-primary)] overflow-x-clip">
+    <div className="relative min-h-screen w-full max-w-full bg-[var(--once-bg-page)] text-[var(--once-text-primary)] pb-36 lg:pb-32 overflow-x-clip">
       <header className="relative z-10 w-full border-b border-[var(--once-border-hairline)]">
         <div className="max-w-[1200px] w-full mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
           <a
@@ -33,14 +35,24 @@ export default function App() {
           </p>
         </div>
 
-        <section
-          aria-label="Global radio directory"
-          className="flex flex-col min-w-0 max-w-full"
-        >
-          <DiscoveryCratePanel />
-        </section>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch w-full min-w-0">
+          <section
+            aria-label="Turntable player"
+            className="lg:col-span-5 flex flex-col min-w-0 max-w-full"
+          >
+            <TurntableDeck />
+          </section>
+
+          <section
+            aria-label="Global radio directory"
+            className="lg:col-span-7 flex flex-col min-w-0 max-w-full"
+          >
+            <DiscoveryCratePanel />
+          </section>
+        </div>
       </main>
 
+      <PlayerDock />
       <AudioEngine />
     </div>
   );

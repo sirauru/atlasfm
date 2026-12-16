@@ -1,0 +1,192 @@
+import { Loader2, Pause, Play, Radio } from 'lucide-react';
+import { Card, Flex } from './once/OncePrimitives';
+import { StationArtwork } from './StationArtwork';
+import { usePlayerStore } from '../store/usePlayerStore';
+
+export function TurntableDeck() {
+  const currentStation = usePlayerStore((s) => s.currentStation);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const isBuffering = usePlayerStore((s) => s.isBuffering);
+  const streamNotice = usePlayerStore((s) => s.streamNotice);
+
+  const togglePlay = usePlayerStore((s) => s.togglePlay);
+  const clearStreamNotice = usePlayerStore((s) => s.clearStreamNotice);
+
+  const activeSpin = Boolean(currentStation && isPlaying);
+
+  return (
+    <Card className="relative overflow-hidden flex flex-col justify-between h-full">
+      {/* Top deck info and on-air status */}
+      <Flex
+        align="center"
+        justify="between"
+        gap="sm"
+        className="pb-4 border-b border-[var(--once-border-hairline)]"
+      >
+        <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+          <span className="text-xs font-medium text-[var(--once-text-secondary)] tracking-wide truncate">
+            Live Broadcast Deck
+          </span>
+        </div>
+
+        {currentStation && isPlaying && !isBuffering ? (
+          <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--once-accent)] shrink-0">
+            <span
+              className="w-1.5 h-1.5 rounded-full bg-[var(--once-accent)] animate-pulse"
+              aria-hidden="true"
+            />
+            On Air
+          </span>
+        ) : (
+          <span className="font-mono-tabular text-xs text-[var(--once-text-muted)] shrink-0">
+            {isBuffering && isPlaying ? 'Tuning...' : 'Standby'}
+          </span>
+        )}
+      </Flex>
+
+      {/* Stream recovery notice */}
+      {streamNotice && (
+        <div
+          role="status"
+          className="mt-3 flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-white/[0.04] border border-[var(--once-border-hairline)] text-xs text-[var(--once-text-secondary)]"
+        >
+          <span className="truncate">{streamNotice}</span>
+          <button
+            type="button"
+            onClick={clearStreamNotice}
+            className="text-[var(--once-text-primary)] hover:underline whitespace-nowrap shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Tablet horizontal split (md), vertical stack on desktop and mobile */}
+      <div className="flex flex-col md:flex-row lg:flex-col items-center md:items-stretch justify-between gap-6 md:gap-8 lg:gap-0 flex-1 min-w-0">
+        {/* Vinyl platter and pivoting tonearm */}
+        <div className="relative flex items-center justify-center py-6 md:py-5 lg:py-8 my-auto shrink-0 max-w-full">
+          <div className="relative w-[224px] h-[224px] sm:w-[272px] sm:h-[272px] md:w-[244px] md:h-[244px] lg:w-[300px] lg:h-[300px] select-none">
+            <div
+              className="absolute inset-0 rounded-full bg-[#16161B] border border-white/[0.1] shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
+              aria-hidden="true"
+            />
+            <div
+              className="absolute inset-[6px] rounded-full border border-dashed border-white/[0.09]"
+              aria-hidden="true"
+            />
+
+            <div
+              className={`absolute inset-[14px] rounded-full bg-[#09090B] vinyl-grooves shadow-[inset_0_0_20px_rgba(0,0,0,0.9)] flex items-center justify-center ${
+                activeSpin ? 'vinyl-disc-spinning' : 'vinyl-disc-paused'
+              }`}
+            >
+              <div className="absolute inset-0 rounded-full border border-white/[0.08] pointer-events-none" />
+
+              <div className="relative w-[42%] h-[42%] rounded-full overflow-hidden border-[3px] border-[#1B1B22] shadow-[0_0_24px_rgba(0,0,0,0.85)] bg-[#141418]">
+                <StationArtwork
+                  url={currentStation?.artworkUrl}
+                  seed={currentStation?.id || 'atlasfm-default'}
+                  genre={currentStation?.genre || 'vinyl'}
+                  alt={
+                    currentStation
+                      ? `${currentStation.title} station badge`
+                      : 'Turntable album label'
+                  }
+                  minResolution={64}
+                  className="w-full h-full"
+                />
+                <div
+                  className="absolute inset-0 bg-gradient-to-tr from-black/30 via-transparent to-white/10 pointer-events-none"
+                  aria-hidden="true"
+                />
+              </div>
+
+              <div
+                className="absolute w-3.5 h-3.5 rounded-full bg-gradient-to-b from-zinc-200 to-zinc-500 border border-black/60 shadow-inner"
+                aria-hidden="true"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={togglePlay}
+              disabled={!currentStation}
+              aria-label={isPlaying ? 'Pause radio stream' : 'Play radio stream'}
+              className="group absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-14 h-14 rounded-full flex items-center justify-center bg-black/55 hover:bg-black/75 border border-white/20 text-white backdrop-blur-sm transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--once-accent)] disabled:opacity-40"
+            >
+              {isBuffering && isPlaying ? (
+                <Loader2 className="w-5 h-5 animate-spin text-[var(--once-accent)]" />
+              ) : isPlaying ? (
+                <Pause className="w-5 h-5 fill-current" />
+              ) : (
+                <Play className="w-5 h-5 fill-current translate-x-0.5" />
+              )}
+            </button>
+
+            {/* Pivoting tonearm assembly */}
+            <div
+              className="pointer-events-none absolute -top-2 right-0 w-24 h-44"
+              aria-hidden="true"
+            >
+              <div className="absolute top-2 right-2 w-12 h-12 rounded-full bg-gradient-to-b from-[#2A2A32] to-[#17171C] border border-white/15 shadow-lg flex items-center justify-center">
+                <div className="w-6 h-6 rounded-full bg-[#101014] border border-white/10" />
+              </div>
+
+              <div
+                className="absolute top-8 right-8 origin-top-right transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                style={{
+                  transform: activeSpin ? 'rotate(18deg)' : 'rotate(-14deg)',
+                }}
+              >
+                <div className="absolute -top-5 -right-1 w-4 h-6 rounded-sm bg-gradient-to-r from-zinc-500 to-zinc-700 border border-white/15" />
+                <div className="w-[4px] h-28 sm:h-32 lg:h-36 rounded-full bg-gradient-to-r from-zinc-300 via-zinc-400 to-zinc-600 shadow-[2px_4px_10px_rgba(0,0,0,0.65)]" />
+                <div className="absolute -bottom-3 -left-2 w-4 h-7 rounded-[3px] bg-[#1E1E26] border border-white/20 rotate-[18deg] shadow-md">
+                  <div className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[var(--once-accent)]" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Station info and deck actions */}
+        <div className="w-full min-w-0 flex-1 flex flex-col justify-center lg:justify-end pt-4 md:pt-0 lg:pt-4 border-t md:border-t-0 lg:border-t border-[var(--once-border-hairline)] space-y-4">
+          <div className="flex items-end justify-between gap-4 w-full min-w-0">
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--once-text-primary)] leading-tight truncate">
+                {currentStation ? currentStation.title : 'Select a station from the world dial'}
+              </h2>
+              <p className="mt-1 text-sm text-[var(--once-text-secondary)] truncate">
+                {currentStation ? currentStation.artist : 'Global Community Radio'}
+              </p>
+              {currentStation && (
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--once-text-muted)] font-mono-tabular">
+                  <span>{currentStation.countryCode || 'INTL'}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="truncate max-w-[140px]">{currentStation.genre}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{currentStation.bitrate || 128} kbps</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{currentStation.codec}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <Flex align="center" justify="between" gap="sm" wrap className="pt-1">
+            {currentStation?.homepage && (
+              <a
+                href={currentStation.homepage}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs text-[var(--once-text-muted)] hover:text-[var(--once-text-primary)] transition-colors whitespace-nowrap shrink-0"
+              >
+                <Radio className="w-3.5 h-3.5" />
+                <span>Station Site</span>
+              </a>
+            )}
+          </Flex>
+        </div>
+      </div>
+    </Card>
+  );
+}

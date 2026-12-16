@@ -62,6 +62,90 @@ interface NormalizedStation {
   clickCount: number;
 }
 
+const BLOCKED_ARTWORK_HOSTS = [
+  'facebook.com',
+  'fb.com',
+  'fbcdn.net',
+  'fbsbx.com',
+  'messenger.com',
+  'play.google.com',
+  'play-lh.googleusercontent.com',
+  'market.android.com',
+  'apps.apple.com',
+  'itunes.apple.com',
+  'instagram.com',
+  'cdninstagram.com',
+  'twitter.com',
+  'x.com',
+  't.co',
+  'twimg.com',
+  'youtube.com',
+  'youtu.be',
+  'ytimg.com',
+  'tiktok.com',
+  'tiktokcdn.com',
+  'whatsapp.com',
+  'wa.me',
+  't.me',
+  'telegram.org',
+  'telegram.me',
+  'discord.com',
+  'discord.gg',
+  'discordapp.com',
+  'linkedin.com',
+  'licdn.com',
+  'spotify.com',
+  'scdn.co',
+  'twitch.tv',
+  'pinterest.com',
+  'reddit.com',
+  'vimeo.com',
+  'github.com',
+  'githubusercontent.com',
+  'gstatic.com',
+  'linktr.ee',
+  'bit.ly',
+  'tinyurl.com',
+];
+
+/*
+ * DOCU: Returns a clean https artwork url, or an empty string when the url is blocked or unusable
+ * @param {unknown} raw - Favicon value from the upstream API
+ * @returns {string} - Safe artwork url or empty string
+ *
+ */
+function sanitizeStationArtworkUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('https://')) return '';
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const pathLower = parsed.pathname.toLowerCase();
+
+    if (
+      BLOCKED_ARTWORK_HOSTS.some(
+        (blocked) => host === blocked || host.endsWith(`.${blocked}`)
+      )
+    ) {
+      return '';
+    }
+    if (
+      (host.includes('google.') && pathLower.includes('/s2/favicons')) ||
+      pathLower.includes('faviconv2')
+    ) {
+      return '';
+    }
+    if (pathLower.endsWith('.ico')) {
+      return '';
+    }
+    return trimmed;
+  } catch {
+    return '';
+  }
+}
+
 const RADIO_MIRRORS = [
   'https://de1.api.radio-browser.info',
   'https://fi1.api.radio-browser.info',
@@ -111,8 +195,6 @@ function normalizeStationsList(
     const originParts = [state, country].filter(Boolean);
     const artistLabel = originParts.length > 0 ? originParts.join(', ') : 'Global Broadcast';
 
-    const favicon = typeof st.favicon === 'string' ? st.favicon.trim() : '';
-
     normalized.push({
       id: String(st.stationuuid || resolved),
       kind: 'radio',
@@ -126,7 +208,7 @@ function normalizeStationsList(
       codec: typeof st.codec === 'string' && st.codec ? st.codec.toUpperCase() : 'MP3',
       genre: tags[0] || (safeTag !== 'all' ? safeTag : 'music'),
       tags: tags.slice(0, 6),
-      artworkUrl: favicon.startsWith('https://') ? favicon : '',
+      artworkUrl: sanitizeStationArtworkUrl(st.favicon),
       streamUrl: resolved,
       homepage:
         typeof st.homepage === 'string' && st.homepage.startsWith('http') ? st.homepage : '',

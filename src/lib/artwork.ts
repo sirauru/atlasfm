@@ -1,0 +1,138 @@
+import obsidianCover from '../assets/images/vinyl_cover_obsidian_1797243662919.jpg';
+import jazzNoirCover from '../assets/images/vinyl_cover_jazz_noir_1797243662488.jpg';
+import lofiTapeCover from '../assets/images/vinyl_cover_lofi_tape_1797243662465.jpg';
+
+const FALLBACK_COVERS = [obsidianCover, jazzNoirCover, lofiTapeCover];
+
+export const FAILED_ARTWORK_URLS = new Set<string>();
+export const VERIFIED_ARTWORK_DIMS = new Map<string, { width: number; height: number }>();
+
+const BLOCKED_ARTWORK_HOSTS = [
+  'facebook.com',
+  'fb.com',
+  'fbcdn.net',
+  'fbsbx.com',
+  'messenger.com',
+  'play.google.com',
+  'play-lh.googleusercontent.com',
+  'market.android.com',
+  'apps.apple.com',
+  'itunes.apple.com',
+  'instagram.com',
+  'cdninstagram.com',
+  'twitter.com',
+  'x.com',
+  't.co',
+  'twimg.com',
+  'youtube.com',
+  'youtu.be',
+  'ytimg.com',
+  'tiktok.com',
+  'tiktokcdn.com',
+  'whatsapp.com',
+  'wa.me',
+  't.me',
+  'telegram.org',
+  'telegram.me',
+  'discord.com',
+  'discord.gg',
+  'discordapp.com',
+  'linkedin.com',
+  'licdn.com',
+  'spotify.com',
+  'scdn.co',
+  'twitch.tv',
+  'pinterest.com',
+  'reddit.com',
+  'vimeo.com',
+  'github.com',
+  'githubusercontent.com',
+  'gstatic.com',
+  'linktr.ee',
+  'bit.ly',
+  'tinyurl.com',
+];
+
+/*
+ * DOCU: Checks that an artwork url is safe to load and is not a social icon or favicon
+ * @param {string} url - Artwork address from the station directory
+ * @returns {boolean} - True when the url can be used
+ *
+ */
+export function isValidStationArtworkUrl(url?: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/')) return true;
+  if (!trimmed.startsWith('https://')) return false;
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const pathLower = parsed.pathname.toLowerCase();
+
+    if (
+      BLOCKED_ARTWORK_HOSTS.some(
+        (blocked) => host === blocked || host.endsWith(`.${blocked}`)
+      )
+    ) {
+      return false;
+    }
+    if (
+      (host.includes('google.') && pathLower.includes('/s2/favicons')) ||
+      pathLower.includes('faviconv2')
+    ) {
+      return false;
+    }
+    if (pathLower.endsWith('.ico')) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/*
+ * DOCU: Picks a local cover by genre, or by a hash of the seed when the genre has no match
+ * @param {string} seed - Stable value such as the station id
+ * @param {string} genre - Station genre
+ * @returns {string} - Image path of the fallback cover
+ *
+ */
+export function getFallbackArtwork(seed: string, genre = ''): string {
+  const g = genre.toLowerCase();
+  if (g.includes('jazz') || g.includes('soul') || g.includes('blues')) {
+    return jazzNoirCover;
+  }
+  if (g.includes('lofi') || g.includes('lo-fi') || g.includes('chill') || g.includes('ambient')) {
+    return lofiTapeCover;
+  }
+  if (g.includes('electronic') || g.includes('techno') || g.includes('vinyl')) {
+    return obsidianCover;
+  }
+
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return FALLBACK_COVERS[hash % FALLBACK_COVERS.length];
+}
+
+/*
+ * DOCU: Returns the station artwork when usable, otherwise the fallback cover
+ * @param {string | undefined} url - Artwork address from the station directory
+ * @param {string} seed - Stable value such as the station id
+ * @param {string} genre - Station genre
+ * @returns {string} - Image path or url
+ *
+ */
+export function resolveSafeArtwork(
+  url: string | undefined,
+  seed: string,
+  genre?: string
+): string {
+  if (url && isValidStationArtworkUrl(url) && !FAILED_ARTWORK_URLS.has(url)) {
+    return url;
+  }
+  return getFallbackArtwork(seed, genre);
+}

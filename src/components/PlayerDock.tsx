@@ -5,6 +5,7 @@ import {
   Moon,
   Pause,
   Play,
+  Share2,
   SkipBack,
   SkipForward,
   Volume2,
@@ -50,6 +51,7 @@ export function PlayerDock() {
   const toggleMute = usePlayerStore((s) => s.toggleMute);
   const setStreetAmbienceVolume = usePlayerStore((s) => s.setStreetAmbienceVolume);
   const setSleepTimer = usePlayerStore((s) => s.setSleepTimer);
+  const setShareModalOpen = usePlayerStore((s) => s.setShareModalOpen);
 
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
   const sleepMenuRef = useRef<HTMLDivElement | null>(null);
@@ -286,6 +288,17 @@ export function PlayerDock() {
                 className="once-range w-20 h-1 rounded-full"
               />
             </div>
+
+            <button
+              type="button"
+              disabled={!currentStation}
+              onClick={() => setShareModalOpen(true)}
+              aria-label="Share Station Card"
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-[10px] bg-[#1A1A22] hover:bg-[#23232D] border border-[var(--once-border-strong)] text-xs font-medium text-[var(--once-text-primary)] transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--once-accent)]"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Share Card</span>
+            </button>
           </div>
         </div>
 

@@ -11,6 +11,7 @@ import {
   Pause,
   Play,
   Radio,
+  Share2,
   Sun,
 } from 'lucide-react';
 import { Card, Flex } from './once/OncePrimitives';
@@ -122,6 +123,7 @@ export function TurntableDeck() {
 
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const toggleFavorite = usePlayerStore((s) => s.toggleFavorite);
+  const setShareModalOpen = usePlayerStore((s) => s.setShareModalOpen);
   const clearStreamNotice = usePlayerStore((s) => s.clearStreamNotice);
 
   const isSaved = currentStation ? favorites.some((f) => f.id === currentStation.id) : false;
@@ -336,6 +338,16 @@ export function TurntableDeck() {
                   }`}
                 />
                 <span>{isSaved ? 'Saved in Crate' : 'Save Station'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!currentStation}
+                onClick={() => setShareModalOpen(true)}
+                className="inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-[10px] text-xs font-medium bg-[#17171D] border border-[var(--once-border-hairline)] text-[var(--once-text-secondary)] hover:text-[var(--once-text-primary)] hover:border-[var(--once-border-strong)] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--once-accent)] disabled:opacity-40"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Share Card</span>
               </button>
             </div>
 

@@ -109,11 +109,13 @@ interface PlayerState {
 
   streamNotice: string | null;
   consecutiveErrors: number;
+  shareModalOpen: boolean;
 
   setRadioTag: (tag: string) => void;
   setCountryCode: (code: string) => void;
   setSearchQuery: (q: string) => void;
   setShowFavoritesOnly: (show: boolean) => void;
+  setShareModalOpen: (open: boolean) => void;
 
   setSleepTimer: (minutes: number | null) => void;
   tickSleepTimer: () => void;
@@ -192,6 +194,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   streamNotice: null,
   consecutiveErrors: 0,
+  shareModalOpen: false,
 
   setRadioTag: (radioTag) => {
     set({ radioTag, showFavoritesOnly: false });
@@ -206,6 +209,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   setSearchQuery: (searchQuery) => set({ searchQuery }),
 
   setShowFavoritesOnly: (showFavoritesOnly) => set({ showFavoritesOnly }),
+
+  setShareModalOpen: (shareModalOpen) => set({ shareModalOpen }),
 
   setSleepTimer: (minutes) => {
     if (!minutes || minutes <= 0) {

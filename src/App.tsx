@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { AudioEngine } from './components/AudioEngine';
 import { DiscoveryCratePanel } from './components/DiscoveryCratePanel';
 import { PlayerDock } from './components/PlayerDock';
+import { ShareVinylModal } from './components/ShareVinylModal';
 import { TurntableDeck } from './components/TurntableDeck';
 import { WORLD_REGIONS, usePlayerStore } from './store/usePlayerStore';
 
@@ -69,6 +70,7 @@ export default function App() {
       </main>
 
       <PlayerDock />
+      <ShareVinylModal />
       <AudioEngine />
     </div>
   );

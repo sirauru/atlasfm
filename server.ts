@@ -576,6 +576,32 @@ app.get('/api/weather', async (req, res) => {
   }
 });
 
+app.get('/api/qr', async (req, res) => {
+  const data = typeof req.query.data === 'string' ? req.query.data.trim() : '';
+  if (!data || data.length > 512) {
+    res.status(400).send('Invalid QR payload');
+    return;
+  }
+
+  try {
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&color=0A0A0C&bgcolor=F4F4F6&data=${encodeURIComponent(
+      data
+    )}`;
+    const upstream = await fetchWithTimeout(qrUrl, {}, 6000);
+    if (!upstream.ok) {
+      res.status(502).send('QR service unavailable');
+      return;
+    }
+
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(buf);
+  } catch {
+    res.status(502).send('QR proxy error');
+  }
+});
+
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

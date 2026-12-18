@@ -1,7 +1,115 @@
-import { Heart, Loader2, Pause, Play, Radio } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
+import {
+  Cloud,
+  CloudLightning,
+  CloudRain,
+  CloudSnow,
+  Heart,
+  Loader2,
+  Moon,
+  Pause,
+  Play,
+  Radio,
+  Sun,
+} from 'lucide-react';
 import { Card, Flex } from './once/OncePrimitives';
 import { StationArtwork } from './StationArtwork';
 import { usePlayerStore } from '../store/usePlayerStore';
+import { webAudioFx } from '../lib/webAudioFx';
+import { StationWeather } from '../types/music';
+
+function WeatherIcon({ weather }: { weather: StationWeather }) {
+  if (weather.weatherMood === 'rain') {
+    return <CloudRain className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />;
+  }
+  if (weather.weatherMood === 'storm') {
+    return <CloudLightning className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />;
+  }
+  if (weather.weatherMood === 'snow') {
+    return <CloudSnow className="w-3.5 h-3.5 text-blue-200 shrink-0" aria-hidden="true" />;
+  }
+  if (weather.weatherMood === 'clear') {
+    if (weather.isDay) {
+      return <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />;
+    }
+    return <Moon className="w-3.5 h-3.5 text-indigo-300 shrink-0" aria-hidden="true" />;
+  }
+  return (
+    <Cloud
+      className="w-3.5 h-3.5 text-[var(--once-text-secondary)] shrink-0"
+      aria-hidden="true"
+    />
+  );
+}
+
+function LiveFrequencyCanvas({ active, buffering }: { active: boolean; buffering: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const barCount = 20;
+    const smoothed = new Array<number>(barCount).fill(0.12);
+    let rafId = 0;
+    let phase = 0;
+
+    const render = () => {
+      phase += 0.06;
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const fftBins = active && !buffering ? webAudioFx.sampleAnalyserBins(barCount) : [];
+      const barWidth = 3;
+      const gap = (w - barCount * barWidth) / (barCount - 1);
+
+      for (let i = 0; i < barCount; i += 1) {
+        let target = 0.1;
+
+        if (active && !buffering) {
+          const fftVal = fftBins[i] || 0;
+          const harmonic =
+            0.22 +
+            0.34 * Math.abs(Math.sin(phase * (1.1 + i * 0.08) + i * 0.65)) +
+            0.22 * Math.abs(Math.cos(phase * 0.7 - i * 0.4));
+          target = Math.min(1, Math.max(fftVal * 1.4, harmonic));
+        }
+
+        smoothed[i] += (target - smoothed[i]) * 0.22;
+        const barH = Math.max(3, smoothed[i] * (h - 4));
+        const x = i * (barWidth + gap);
+        const y = h - barH;
+
+        ctx.fillStyle = active && !buffering ? '#E07A3F' : 'rgba(113, 113, 122, 0.45)';
+        ctx.beginPath();
+        ctx.roundRect(x, y, barWidth, barH, 1.5);
+        ctx.fill();
+      }
+
+      if (active) {
+        rafId = window.requestAnimationFrame(render);
+      }
+    };
+
+    render();
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [active, buffering]);
+
+  return (
+    <div
+      className="hidden sm:flex items-center px-2.5 py-1.5 rounded-lg bg-[#0D0D10] border border-[var(--once-border-hairline)] shrink-0"
+      aria-hidden="true"
+    >
+      <canvas ref={canvasRef} width={96} height={28} className="block" />
+    </div>
+  );
+}
 
 export function TurntableDeck() {
   const currentStation = usePlayerStore((s) => s.currentStation);
@@ -9,6 +117,8 @@ export function TurntableDeck() {
   const isBuffering = usePlayerStore((s) => s.isBuffering);
   const favorites = usePlayerStore((s) => s.favorites);
   const streamNotice = usePlayerStore((s) => s.streamNotice);
+  const weather = usePlayerStore((s) => s.weather);
+  const loadingWeather = usePlayerStore((s) => s.loadingWeather);
 
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const toggleFavorite = usePlayerStore((s) => s.toggleFavorite);
@@ -16,6 +126,39 @@ export function TurntableDeck() {
 
   const isSaved = currentStation ? favorites.some((f) => f.id === currentStation.id) : false;
   const activeSpin = Boolean(currentStation && isPlaying);
+
+  let weatherInfo: ReactNode;
+
+  if (weather) {
+    weatherInfo = (
+      <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-[var(--once-text-secondary)] min-w-0 overflow-hidden">
+        <WeatherIcon weather={weather} />
+        <span className="font-mono-tabular text-[var(--once-text-primary)] shrink-0">
+          {weather.localTime || (weather.isDay ? 'Day' : 'Night')}
+        </span>
+        {weather.temperatureC !== null && (
+          <>
+            <span aria-hidden="true" className="shrink-0">·</span>
+            <span className="font-mono-tabular shrink-0">{weather.temperatureC}°C</span>
+          </>
+        )}
+        <span aria-hidden="true" className="shrink-0">·</span>
+        <span className="truncate min-w-0">{weather.weatherLabel}</span>
+      </div>
+    );
+  } else if (loadingWeather && currentStation) {
+    weatherInfo = (
+      <span className="text-xs text-[var(--once-text-muted)] truncate">
+        Syncing local atmosphere...
+      </span>
+    );
+  } else {
+    weatherInfo = (
+      <span className="text-xs font-medium text-[var(--once-text-secondary)] tracking-wide truncate">
+        Live Broadcast Deck
+      </span>
+    );
+  }
 
   return (
     <Card className="relative overflow-hidden flex flex-col justify-between h-full">
@@ -27,9 +170,7 @@ export function TurntableDeck() {
         className="pb-4 border-b border-[var(--once-border-hairline)]"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-          <span className="text-xs font-medium text-[var(--once-text-secondary)] tracking-wide truncate">
-            Live Broadcast Deck
-          </span>
+          {weatherInfo}
         </div>
 
         {currentStation && isPlaying && !isBuffering ? (
@@ -173,6 +314,8 @@ export function TurntableDeck() {
                 </div>
               )}
             </div>
+
+            <LiveFrequencyCanvas active={activeSpin} buffering={isBuffering} />
           </div>
 
           <Flex align="center" justify="between" gap="sm" wrap className="pt-1">

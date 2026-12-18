@@ -19,6 +19,8 @@ interface CacheEntry<T> {
 }
 
 const radioCache = new Map<string, CacheEntry<unknown>>();
+const weatherCache = new Map<string, CacheEntry<unknown>>();
+const geoCache = new Map<string, CacheEntry<{ lat: number; lon: number; label: string }>>();
 
 /*
  * DOCU: Runs fetch and aborts the request when the time limit is reached
@@ -60,6 +62,59 @@ interface NormalizedStation {
   homepage: string;
   votes: number;
   clickCount: number;
+  geoLat: number | null;
+  geoLong: number | null;
+}
+
+const COUNTRY_COORDS: Record<string, { lat: number; lon: number; label: string }> = {
+  PH: { lat: 14.5995, lon: 120.9842, label: 'Manila, Philippines' },
+  JP: { lat: 35.6762, lon: 139.6503, label: 'Tokyo, Japan' },
+  GB: { lat: 51.5072, lon: -0.1276, label: 'London, UK' },
+  DE: { lat: 52.52, lon: 13.405, label: 'Berlin, Germany' },
+  US: { lat: 40.7128, lon: -74.006, label: 'New York, USA' },
+  FR: { lat: 48.8566, lon: 2.3522, label: 'Paris, France' },
+  BR: { lat: -23.5505, lon: -46.6333, label: 'São Paulo, Brazil' },
+  KR: { lat: 37.5665, lon: 126.978, label: 'Seoul, South Korea' },
+  NL: { lat: 52.3676, lon: 4.9041, label: 'Amsterdam, Netherlands' },
+  IT: { lat: 45.4642, lon: 9.19, label: 'Milan, Italy' },
+  CA: { lat: 43.6532, lon: -79.3832, label: 'Toronto, Canada' },
+  AU: { lat: -37.8136, lon: 144.9631, label: 'Melbourne, Australia' },
+  ES: { lat: 40.4168, lon: -3.7038, label: 'Madrid, Spain' },
+  SE: { lat: 59.3293, lon: 18.0686, label: 'Stockholm, Sweden' },
+  MX: { lat: 19.4326, lon: -99.1332, label: 'Mexico City, Mexico' },
+  IN: { lat: 19.076, lon: 72.8777, label: 'Mumbai, India' },
+  CH: { lat: 47.3769, lon: 8.5417, label: 'Zurich, Switzerland' },
+  FI: { lat: 60.1699, lon: 24.9384, label: 'Helsinki, Finland' },
+  TR: { lat: 41.0082, lon: 28.9784, label: 'Istanbul, Turkey' },
+  AT: { lat: 48.2082, lon: 16.3738, label: 'Vienna, Austria' },
+  PL: { lat: 52.2297, lon: 21.0122, label: 'Warsaw, Poland' },
+  RU: { lat: 55.7558, lon: 37.6173, label: 'Moscow, Russia' },
+  CN: { lat: 31.2304, lon: 121.4737, label: 'Shanghai, China' },
+};
+
+/*
+ * DOCU: Converts a WMO weather code into a readable label and a simple mood
+ * @param {number} code - WMO weather code from Open-Meteo
+ * @param {boolean} isDay - True during daylight at the location
+ * @returns {{ label: string, mood: string }} - Display label and mood used by the UI
+ *
+ */
+function decodeWmoWeather(
+  code: number,
+  isDay: boolean
+): { label: string; mood: 'clear' | 'cloudy' | 'rain' | 'snow' | 'storm' } {
+  if (code === 0) return { label: isDay ? 'Clear Sky' : 'Clear Night', mood: 'clear' };
+  if (code <= 2) return { label: isDay ? 'Partly Cloudy' : 'Partly Clear', mood: 'cloudy' };
+  if (code === 3) return { label: 'Overcast', mood: 'cloudy' };
+  if (code === 45 || code === 48) return { label: 'Misty Fog', mood: 'cloudy' };
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+    return { label: code >= 63 ? 'Rain' : 'Light Rain', mood: 'rain' };
+  }
+  if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) {
+    return { label: 'Snowfall', mood: 'snow' };
+  }
+  if (code >= 95) return { label: 'Thunderstorm', mood: 'storm' };
+  return { label: isDay ? 'Mild Air' : 'Night Air', mood: 'cloudy' };
 }
 
 const BLOCKED_ARTWORK_HOSTS = [
@@ -146,6 +201,50 @@ function sanitizeStationArtworkUrl(raw: unknown): string {
   }
 }
 
+const HARD_BLOCKED_TITLE_RE =
+  /\b(podcast|podcasts|talk\s*radio|talksport|news\s*radio|newsradio|all\s*news|world\s*service|public\s*radio|bbc\s*radio\s*4|bbc\s*radio\s*5|npr|cnn|fox\s*news|msnbc|cnbc|al\s*jazeera|al\s*arabiya|sky\s*news|bloomberg|espn|sports\s*radio|weather\s*radio|noaa|atc|liveatc|scanner|police|dispatch|traffic\s*radio|audiobook|audio\s*book|storytelling|sermon|quran|koran|coran|qur'an|bible\s*study|torah|church\s*radio|catholic\s*radio|christian\s*talk|educational|distance\s*learning|parliament|senate|government|noticias|notícias|nieuwsradio|info\s*talk|todo\s*noticias|deutschlandfunk|dlf\s*kultur|france\s*info|france\s*inter|france\s*culture|rtl\s*info|rmc\s*info|cadena\s*ser|ondacero|dzrh|dzbb|dzmm|dzxl|dzec|dwiz|dzar|dyhp|dyab|dxdc|rmn|bombo\s*radyo|radyo\s*pilipinas|brigada\s*news|teleradyo)\b|新聞|新闻|电台知讯|中国之声|القرآن|الإخبارية|أخبار/i;
+
+const NON_MUSIC_TAG_RE =
+  /\b(talk|podcast|podcasts|speech|spoken|spoken word|discussion|debate|politics|political|journalism|information|info|business|finance|economy|sports|sport|football|soccer|cricket|baseball|basketball|religion|religious|islam|islamic|quran|koran|coran|recitation|christian|catholic|sermon|bible|preaching|buddhist|hindu|jewish|education|educational|distance learning|language learning|comedy|standup|drama|radio drama|audiobook|fiction|weather|traffic|scanner|atc|aviation|police|ham radio|government|parliament|public radio|public service|local programming|news|news talk|world news|business news|sports news|national news|cultural news|noticias|notícias|desporto|nachrichten|wort|aktuelle informationen)\b/i;
+
+const STRONG_MUSIC_TAG_RE =
+  /\b(music|pop|rock|jazz|lofi|lo-fi|chill|chillout|ambient|electronic|dance|edm|house|techno|trance|deep house|hiphop|hip-hop|rap|rnb|r&b|soul|funk|disco|blues|classical|opera|indie|alternative|folk|country|reggae|dub|ska|latin|salsa|bossa|samba|metal|punk|emo|hardcore|acoustic|instrumental|soundtrack|anime|kpop|k-pop|jpop|j-pop|opm|hits|top 40|top40|oldies|80s|90s|70s|60s|00s|easy listening|lounge|synthwave|vaporwave|downtempo|trip-hop|world music|afrobeat|celtic|club|remix|party|love songs|ballads|smooth jazz|vinyl|retro|groove)\b/i;
+
+/*
+ * DOCU: Decides whether a station plays music, using its title and tags
+ * @param {string} title - Station name
+ * @param {string[]} tags - Station tags from the directory
+ * @returns {boolean} - True when the station should stay in the list
+ *
+ */
+function isMusicOnlyStation(title: string, tags: string[]): boolean {
+  if (HARD_BLOCKED_TITLE_RE.test(title)) {
+    return false;
+  }
+
+  if (/\b(?:am\s*\d{3,4}|\d{3,4}\s*am)\b/i.test(title)) {
+    const hasExplicitMusic = tags.some((t) => STRONG_MUSIC_TAG_RE.test(t));
+    if (!hasExplicitMusic) return false;
+  }
+
+  if (tags.length > 0) {
+    const hasNonMusicTag = tags.some((t) => NON_MUSIC_TAG_RE.test(t));
+    if (hasNonMusicTag) {
+      const strictSpeechTag = tags.some((t) =>
+        /\b(talk|podcast|podcasts|speech|spoken|discussion|politics|journalism|information|info|business|sports|sport|religion|religious|islam|quran|koran|coran|recitation|christian|catholic|sermon|bible|education|educational|distance learning|comedy|drama|audiobook|weather|traffic|scanner|government|public radio|public service|local programming|notícias|desporto|news talk|world news|business news|sports news|national news)\b/i.test(
+          t
+        )
+      );
+      if (strictSpeechTag) return false;
+
+      const pureMusicTags = tags.filter((t) => STRONG_MUSIC_TAG_RE.test(t));
+      if (pureMusicTags.length < 2) return false;
+    }
+  }
+
+  return true;
+}
+
 const RADIO_MIRRORS = [
   'https://de1.api.radio-browser.info',
   'https://fi1.api.radio-browser.info',
@@ -174,18 +273,20 @@ function normalizeStationsList(
     const title = String(st.name || 'Live Station').trim();
     if (!title) continue;
 
-    const normUrl = resolved.toLowerCase();
-    const normName = title.toLowerCase();
-    if (seenUrls.has(normUrl) || seenNames.has(normName)) continue;
-    seenUrls.add(normUrl);
-    seenNames.add(normName);
-
     const tagsRaw = typeof st.tags === 'string' ? st.tags : '';
     const tags = tagsRaw
       .split(',')
       .map((t) => t.trim())
       .filter(Boolean)
       .slice(0, 8);
+
+    if (!isMusicOnlyStation(title, tags)) continue;
+
+    const normUrl = resolved.toLowerCase();
+    const normName = title.toLowerCase();
+    if (seenUrls.has(normUrl) || seenNames.has(normName)) continue;
+    seenUrls.add(normUrl);
+    seenNames.add(normName);
 
     const country = typeof st.country === 'string' ? st.country.trim() : '';
     const state = typeof st.state === 'string' ? st.state.trim() : '';
@@ -194,6 +295,20 @@ function normalizeStationsList(
 
     const originParts = [state, country].filter(Boolean);
     const artistLabel = originParts.length > 0 ? originParts.join(', ') : 'Global Broadcast';
+
+    const rawLat = st.geo_lat !== null && st.geo_lat !== '' ? Number(st.geo_lat) : NaN;
+    const rawLon = st.geo_long !== null && st.geo_long !== '' ? Number(st.geo_long) : NaN;
+    const hasValidGeo =
+      Number.isFinite(rawLat) &&
+      Number.isFinite(rawLon) &&
+      Math.abs(rawLat) <= 90 &&
+      Math.abs(rawLon) <= 180 &&
+      (Math.abs(rawLat) > 0.01 || Math.abs(rawLon) > 0.01);
+
+    const displayGenre =
+      tags.find((t) => STRONG_MUSIC_TAG_RE.test(t)) ||
+      tags[0] ||
+      (safeTag !== 'all' ? safeTag : 'music');
 
     normalized.push({
       id: String(st.stationuuid || resolved),
@@ -206,7 +321,7 @@ function normalizeStationsList(
       language: typeof st.language === 'string' ? st.language.trim() : '',
       bitrate: typeof st.bitrate === 'number' ? st.bitrate : 128,
       codec: typeof st.codec === 'string' && st.codec ? st.codec.toUpperCase() : 'MP3',
-      genre: tags[0] || (safeTag !== 'all' ? safeTag : 'music'),
+      genre: displayGenre,
       tags: tags.slice(0, 6),
       artworkUrl: sanitizeStationArtworkUrl(st.favicon),
       streamUrl: resolved,
@@ -214,6 +329,8 @@ function normalizeStationsList(
         typeof st.homepage === 'string' && st.homepage.startsWith('http') ? st.homepage : '',
       votes: typeof st.votes === 'number' ? st.votes : 0,
       clickCount: typeof st.clickcount === 'number' ? st.clickcount : 0,
+      geoLat: hasValidGeo ? rawLat : null,
+      geoLong: hasValidGeo ? rawLon : null,
     });
   }
 
@@ -308,6 +425,155 @@ app.get('/api/radio/stations', async (req, res) => {
   }
 
   res.status(502).json({ error: 'Global radio directory mirrors temporarily unreachable.' });
+});
+
+app.get('/api/weather', async (req, res) => {
+  const latParam = typeof req.query.lat === 'string' ? Number(req.query.lat) : NaN;
+  const lonParam = typeof req.query.lon === 'string' ? Number(req.query.lon) : NaN;
+  const city = typeof req.query.city === 'string' ? req.query.city.trim().slice(0, 60) : '';
+  const country =
+    typeof req.query.country === 'string' ? req.query.country.trim().slice(0, 60) : '';
+  const countryCode =
+    typeof req.query.countryCode === 'string'
+      ? req.query.countryCode.trim().toUpperCase().slice(0, 3)
+      : '';
+
+  let coords: { lat: number; lon: number; label: string } | null = null;
+
+  if (
+    Number.isFinite(latParam) &&
+    Number.isFinite(lonParam) &&
+    Math.abs(latParam) <= 90 &&
+    Math.abs(lonParam) <= 180
+  ) {
+    coords = {
+      lat: latParam,
+      lon: lonParam,
+      label: [city, country].filter(Boolean).join(', ') || 'Local Station',
+    };
+  }
+
+  if (!coords && (city || country)) {
+    const geoQuery = city || country;
+    const geoKey = `${geoQuery.toLowerCase()}::${countryCode}`;
+    const cachedGeo = geoCache.get(geoKey);
+
+    if (cachedGeo && cachedGeo.expiresAt > Date.now()) {
+      coords = cachedGeo.data;
+    } else {
+      try {
+        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+          geoQuery
+        )}&count=3&language=en&format=json`;
+        const geoRes = await fetchWithTimeout(
+          geoUrl,
+          { headers: { Accept: 'application/json' } },
+          5000
+        );
+        if (geoRes.ok) {
+          const geoJson = (await geoRes.json()) as {
+            results?: Array<{
+              latitude: number;
+              longitude: number;
+              name: string;
+              country?: string;
+              country_code?: string;
+            }>;
+          };
+          const match =
+            geoJson.results?.find(
+              (r) => !countryCode || r.country_code?.toUpperCase() === countryCode
+            ) || geoJson.results?.[0];
+          if (match) {
+            coords = {
+              lat: match.latitude,
+              lon: match.longitude,
+              label: [match.name, match.country].filter(Boolean).join(', '),
+            };
+            geoCache.set(geoKey, { data: coords, expiresAt: Date.now() + 1000 * 60 * 60 * 12 });
+          }
+        }
+      } catch {
+        // Fall back to the country table below
+      }
+    }
+  }
+
+  if (!coords && countryCode && COUNTRY_COORDS[countryCode]) {
+    coords = COUNTRY_COORDS[countryCode];
+  }
+
+  if (!coords) {
+    res.json({ available: false, weather: null });
+    return;
+  }
+
+  const cacheKey = `${coords.lat.toFixed(2)},${coords.lon.toFixed(2)}`;
+  const cachedWeather = weatherCache.get(cacheKey);
+  if (cachedWeather && cachedWeather.expiresAt > Date.now()) {
+    res.json(cachedWeather.data);
+    return;
+  }
+
+  try {
+    const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${coords.lat}&longitude=${coords.lon}&current=temperature_2m,weather_code,is_day&timezone=auto`;
+    const upstream = await fetchWithTimeout(
+      forecastUrl,
+      { headers: { Accept: 'application/json' } },
+      6000
+    );
+
+    if (!upstream.ok) {
+      res.json({ available: false, weather: null });
+      return;
+    }
+
+    const json = (await upstream.json()) as {
+      timezone?: string;
+      current?: {
+        temperature_2m?: number;
+        weather_code?: number;
+        is_day?: number;
+      };
+    };
+
+    const temp = json.current?.temperature_2m;
+    const code = typeof json.current?.weather_code === 'number' ? json.current.weather_code : 0;
+    const isDay = json.current?.is_day === 1;
+    const decoded = decodeWmoWeather(code, isDay);
+
+    let localTime = '';
+    if (json.timezone) {
+      try {
+        localTime = new Intl.DateTimeFormat('en-GB', {
+          timeZone: json.timezone,
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).format(new Date());
+      } catch {
+        localTime = '';
+      }
+    }
+
+    const payload = {
+      available: true,
+      weather: {
+        temperatureC: typeof temp === 'number' ? Math.round(temp) : null,
+        weatherCode: code,
+        weatherLabel: decoded.label,
+        weatherMood: decoded.mood,
+        isDay,
+        localTime,
+        locationLabel: coords.label,
+      },
+    };
+
+    weatherCache.set(cacheKey, { data: payload, expiresAt: Date.now() + 1000 * 60 * 15 });
+    res.json(payload);
+  } catch {
+    res.json({ available: false, weather: null });
+  }
 });
 
 async function startServer() {

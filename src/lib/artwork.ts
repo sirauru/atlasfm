@@ -136,3 +136,25 @@ export function resolveSafeArtwork(
   }
   return getFallbackArtwork(seed, genre);
 }
+
+/*
+ * DOCU: Picks a warm accent color for a station from its genre, or from a hash of the seed
+ * @param {string} seed - Stable value such as the station id
+ * @param {string} genre - Station genre
+ * @returns {string} - RGB values as "r, g, b"
+ *
+ */
+export function getAmbientColorPalette(seed: string, genre = ''): string {
+  const g = genre.toLowerCase();
+  if (g.includes('jazz')) return '212, 138, 72';
+  if (g.includes('lofi') || g.includes('chill')) return '198, 114, 78';
+  if (g.includes('ambient') || g.includes('electronic')) return '96, 134, 178';
+  if (g.includes('rock') || g.includes('indie')) return '204, 102, 74';
+
+  const palettes = ['224, 122, 63', '112, 142, 184', '194, 138, 84', '142, 124, 176'];
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 33 + seed.charCodeAt(i)) >>> 0;
+  }
+  return palettes[hash % palettes.length];
+}

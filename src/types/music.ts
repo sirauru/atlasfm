@@ -1,5 +1,17 @@
 export type RightPanelTab = 'stations' | 'info';
 
+export type WeatherMood = 'clear' | 'cloudy' | 'rain' | 'snow' | 'storm';
+
+export interface StationWeather {
+  temperatureC: number | null;
+  weatherCode: number;
+  weatherLabel: string;
+  weatherMood: WeatherMood;
+  isDay: boolean;
+  localTime: string;
+  locationLabel: string;
+}
+
 export interface RadioStationItem {
   id: string;
   kind: 'radio';
@@ -18,6 +30,8 @@ export interface RadioStationItem {
   homepage?: string;
   votes?: number;
   clickCount?: number;
+  geoLat?: number | null;
+  geoLong?: number | null;
 }
 
 export type CrateItem = RadioStationItem;

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { usePlayerStore } from '../store/usePlayerStore';
+import { webAudioFx } from '../lib/webAudioFx';
 
 export function AudioEngine() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -9,10 +10,15 @@ export function AudioEngine() {
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const volume = usePlayerStore((s) => s.volume);
   const isMuted = usePlayerStore((s) => s.isMuted);
+  const streetAmbienceVolume = usePlayerStore((s) => s.streetAmbienceVolume);
+  const sleepMinutes = usePlayerStore((s) => s.sleepMinutes);
+  const sleepRemainingSec = usePlayerStore((s) => s.sleepRemainingSec);
 
   const setBuffering = usePlayerStore((s) => s.setBuffering);
   const setPlayingState = usePlayerStore((s) => s.setPlayingState);
   const handleStreamError = usePlayerStore((s) => s.handleStreamError);
+  const resetConsecutiveErrors = usePlayerStore((s) => s.resetConsecutiveErrors);
+  const tickSleepTimer = usePlayerStore((s) => s.tickSleepTimer);
 
   const clearBufferingTimer = () => {
     if (timeoutRef.current !== null) {
@@ -22,11 +28,31 @@ export function AudioEngine() {
   };
 
   useEffect(() => {
+    if (!sleepMinutes || !isPlaying) return;
+    const id = window.setInterval(() => {
+      tickSleepTimer();
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [sleepMinutes, isPlaying, tickSleepTimer]);
+
+  const sleepFadeFactor =
+    sleepMinutes && sleepRemainingSec > 0 && sleepRemainingSec <= 15
+      ? sleepRemainingSec / 15
+      : 1;
+
+  useEffect(() => {
     const audio = audioRef.current;
+    const baseVolume = isMuted ? 0 : volume;
+    const effective = Math.max(0, Math.min(1, baseVolume * sleepFadeFactor));
     if (audio) {
-      audio.volume = isMuted ? 0 : volume;
+      audio.volume = effective;
     }
-  }, [volume, isMuted]);
+    webAudioFx.setMasterScale(isMuted ? 0 : sleepFadeFactor);
+  }, [volume, isMuted, sleepFadeFactor]);
+
+  useEffect(() => {
+    webAudioFx.setStreetAmbience(isMuted ? 0 : streetAmbienceVolume);
+  }, [streetAmbienceVolume, isMuted]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -48,7 +74,7 @@ export function AudioEngine() {
       setBuffering(true);
       timeoutRef.current = window.setTimeout(() => {
         if (usePlayerStore.getState().isBuffering && usePlayerStore.getState().isPlaying) {
-          handleStreamError('Station stream timed out. Select another station.');
+          handleStreamError('Station stream timed out — tuning to the next broadcast.');
         }
       }, 10500);
 
@@ -104,10 +130,12 @@ export function AudioEngine() {
       onCanPlay={() => {
         clearBufferingTimer();
         setBuffering(false);
+        resetConsecutiveErrors();
       }}
       onPlaying={() => {
         clearBufferingTimer();
         setBuffering(false);
+        resetConsecutiveErrors();
       }}
       onWaiting={() => {
         if (usePlayerStore.getState().isPlaying) {

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { RadioStationItem } from '../types/music';
+import { RadioStationItem, StationWeather } from '../types/music';
+import { getAmbientColorPalette } from '../lib/artwork';
 
 const FAVORITES_STORAGE_KEY = 'atlasfm:radio-favorites:v1';
 
@@ -97,15 +98,28 @@ interface PlayerState {
   isBuffering: boolean;
   volume: number;
   isMuted: boolean;
+  streetAmbienceVolume: number;
+  ambientRgb: string;
+
+  weather: StationWeather | null;
+  loadingWeather: boolean;
+
+  sleepMinutes: number | null;
+  sleepRemainingSec: number;
 
   streamNotice: string | null;
+  consecutiveErrors: number;
 
   setRadioTag: (tag: string) => void;
   setCountryCode: (code: string) => void;
   setSearchQuery: (q: string) => void;
   setShowFavoritesOnly: (show: boolean) => void;
 
+  setSleepTimer: (minutes: number | null) => void;
+  tickSleepTimer: () => void;
+
   fetchStations: (autoSelectFirst?: boolean) => Promise<void>;
+  fetchWeather: (station: RadioStationItem) => Promise<void>;
   playStation: (station: RadioStationItem, autoPlay?: boolean) => void;
   togglePlay: () => void;
   playNext: () => void;
@@ -113,12 +127,43 @@ interface PlayerState {
   toggleFavorite: (station: RadioStationItem) => void;
 
   setVolume: (vol: number) => void;
+  setStreetAmbienceVolume: (vol: number) => void;
   toggleMute: () => void;
   setBuffering: (buffering: boolean) => void;
   setPlayingState: (playing: boolean) => void;
   clearStreamNotice: () => void;
   handleStreamError: (reason?: string) => void;
+  resetConsecutiveErrors: () => void;
 }
+
+/*
+ * DOCU: Chooses the ambient glow color from the weather, or from the station when weather is unknown
+ * @param {RadioStationItem | null} station - Active station
+ * @param {StationWeather | null} weather - Weather at the station location
+ * @returns {string} - RGB values as "r, g, b"
+ *
+ */
+export function computeAmbientRgb(
+  station: RadioStationItem | null,
+  weather: StationWeather | null
+): string {
+  if (weather) {
+    if (weather.weatherMood === 'rain' || weather.weatherMood === 'storm') {
+      return weather.isDay ? '74, 128, 178' : '64, 102, 162';
+    }
+    if (weather.weatherMood === 'snow') {
+      return '138, 168, 206';
+    }
+    if (weather.weatherMood === 'clear') {
+      return weather.isDay ? '228, 146, 72' : '116, 108, 184';
+    }
+    return weather.isDay ? '184, 134, 92' : '92, 114, 152';
+  }
+  if (!station) return '224, 122, 63';
+  return getAmbientColorPalette(station.id, station.genre);
+}
+
+let activeWeatherRequestId = 0;
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
   radioTag: 'all',
@@ -136,8 +181,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   isBuffering: false,
   volume: 0.8,
   isMuted: false,
+  streetAmbienceVolume: 0,
+  ambientRgb: '224, 122, 63',
+
+  weather: null,
+  loadingWeather: false,
+
+  sleepMinutes: null,
+  sleepRemainingSec: 0,
 
   streamNotice: null,
+  consecutiveErrors: 0,
 
   setRadioTag: (radioTag) => {
     set({ radioTag, showFavoritesOnly: false });
@@ -152,6 +206,33 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   setSearchQuery: (searchQuery) => set({ searchQuery }),
 
   setShowFavoritesOnly: (showFavoritesOnly) => set({ showFavoritesOnly }),
+
+  setSleepTimer: (minutes) => {
+    if (!minutes || minutes <= 0) {
+      set({ sleepMinutes: null, sleepRemainingSec: 0 });
+      return;
+    }
+    set({ sleepMinutes: minutes, sleepRemainingSec: minutes * 60 });
+  },
+
+  tickSleepTimer: () => {
+    const { sleepMinutes, sleepRemainingSec, isPlaying } = get();
+    if (!sleepMinutes) return;
+    if (!isPlaying && sleepRemainingSec > 0) return;
+
+    if (sleepRemainingSec <= 1) {
+      set({
+        sleepMinutes: null,
+        sleepRemainingSec: 0,
+        isPlaying: false,
+        isBuffering: false,
+        streamNotice: 'Sleep timer finished — playback gently faded out.',
+      });
+      return;
+    }
+
+    set({ sleepRemainingSec: sleepRemainingSec - 1 });
+  },
 
   fetchStations: async (autoSelectFirst = false) => {
     const { radioTag, countryCode, searchQuery, currentStation } = get();
@@ -175,13 +256,54 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       set({ stations: loadedStations, loadingFeed: false });
 
       if ((autoSelectFirst || !currentStation) && loadedStations.length > 0) {
-        set({ currentStation: loadedStations[0] });
+        const first = loadedStations[0];
+        set({
+          currentStation: first,
+          ambientRgb: computeAmbientRgb(first, null),
+        });
+        void get().fetchWeather(first);
       }
     } catch {
       set({
         loadingFeed: false,
         feedError: 'Global radio directory is temporarily unreachable. Try another filter or retry.',
       });
+    }
+  },
+
+  fetchWeather: async (station) => {
+    const reqId = ++activeWeatherRequestId;
+    set({ loadingWeather: true });
+
+    try {
+      const params = new URLSearchParams();
+      if (typeof station.geoLat === 'number' && typeof station.geoLong === 'number') {
+        params.set('lat', String(station.geoLat));
+        params.set('lon', String(station.geoLong));
+      }
+      if (station.state) params.set('city', station.state);
+      if (station.country) params.set('country', station.country);
+      if (station.countryCode) params.set('countryCode', station.countryCode);
+
+      const res = await fetch(`/api/weather?${params.toString()}`);
+      if (!res.ok) {
+        if (reqId === activeWeatherRequestId) set({ loadingWeather: false, weather: null });
+        return;
+      }
+
+      const data = (await res.json()) as { available?: boolean; weather?: StationWeather | null };
+      if (reqId !== activeWeatherRequestId) return;
+
+      const weather = data.available && data.weather ? data.weather : null;
+      set({
+        weather,
+        loadingWeather: false,
+        ambientRgb: computeAmbientRgb(station, weather),
+      });
+    } catch {
+      if (reqId === activeWeatherRequestId) {
+        set({ loadingWeather: false, weather: null });
+      }
     }
   },
 
@@ -198,8 +320,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       currentStation: station,
       isPlaying: autoPlay,
       isBuffering: autoPlay,
+      ambientRgb: computeAmbientRgb(station, null),
+      weather: null,
       streamNotice: null,
+      consecutiveErrors: 0,
     });
+
+    void get().fetchWeather(station);
   },
 
   togglePlay: () => {
@@ -253,6 +380,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   setVolume: (volume) => set({ volume: Math.max(0, Math.min(1, volume)), isMuted: volume === 0 }),
 
+  setStreetAmbienceVolume: (vol) =>
+    set({ streetAmbienceVolume: Math.max(0, Math.min(1, vol)) }),
+
   toggleMute: () => set((s) => ({ isMuted: !s.isMuted })),
 
   setBuffering: (isBuffering) => set({ isBuffering }),
@@ -261,12 +391,36 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   clearStreamNotice: () => set({ streamNotice: null }),
 
+  resetConsecutiveErrors: () => set({ consecutiveErrors: 0 }),
+
   handleStreamError: (reason) => {
+    const { consecutiveErrors, stations, currentStation } = get();
+    const nextCount = consecutiveErrors + 1;
+
+    if (nextCount >= 3 || stations.length <= 1) {
+      set({
+        isPlaying: false,
+        isBuffering: false,
+        consecutiveErrors: 0,
+        streamNotice:
+          reason || 'This station stream is currently offline. Select another station from the dial.',
+      });
+      return;
+    }
+
+    const idx = currentStation ? stations.findIndex((i) => i.id === currentStation.id) : -1;
+    const nextStation = stations[(idx + 1 + stations.length) % stations.length];
+
     set({
-      isPlaying: false,
-      isBuffering: false,
-      streamNotice:
-        reason || 'This station stream is currently offline. Select another station from the dial.',
+      consecutiveErrors: nextCount,
+      streamNotice: `Stream unavailable — tuning to "${nextStation.title}".`,
+      currentStation: nextStation,
+      isPlaying: true,
+      isBuffering: true,
+      weather: null,
+      ambientRgb: computeAmbientRgb(nextStation, null),
     });
+
+    void get().fetchWeather(nextStation);
   },
 }));

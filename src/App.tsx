@@ -7,6 +7,8 @@ import { WORLD_REGIONS, usePlayerStore } from './store/usePlayerStore';
 
 export default function App() {
   const countryCode = usePlayerStore((s) => s.countryCode);
+  const ambientRgb = usePlayerStore((s) => s.ambientRgb);
+  const weather = usePlayerStore((s) => s.weather);
   const fetchStations = usePlayerStore((s) => s.fetchStations);
 
   useEffect(() => {
@@ -18,6 +20,16 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen w-full max-w-full bg-[var(--once-bg-page)] text-[var(--once-text-primary)] pb-36 lg:pb-32 overflow-x-clip">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 transition-all duration-1000"
+        style={{
+          background: `radial-gradient(62% 48% at 28% 22%, rgba(${ambientRgb}, ${
+            weather?.isDay ? '0.17' : '0.13'
+          }) 0%, rgba(10, 10, 12, 0) 70%)`,
+        }}
+      />
+
       <header className="relative z-10 w-full border-b border-[var(--once-border-hairline)]">
         <div className="max-w-[1200px] w-full mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
           <a

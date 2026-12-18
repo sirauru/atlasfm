@@ -1,5 +1,8 @@
+import { useEffect, useRef, useState } from 'react';
 import {
+  CloudRain,
   Loader2,
+  Moon,
   Pause,
   Play,
   SkipBack,
@@ -10,20 +13,69 @@ import {
 import { StationArtwork } from './StationArtwork';
 import { usePlayerStore } from '../store/usePlayerStore';
 
+const SLEEP_OPTIONS = [
+  { label: 'Off', minutes: null },
+  { label: '15 min', minutes: 15 },
+  { label: '30 min', minutes: 30 },
+  { label: '45 min', minutes: 45 },
+  { label: '60 min', minutes: 60 },
+] as const;
+
+/*
+ * DOCU: Formats a number of seconds as m:ss
+ * @param {number} totalSec - Seconds remaining
+ * @returns {string} - Text such as "14:05"
+ *
+ */
+function formatCountdown(totalSec: number): string {
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 export function PlayerDock() {
   const currentStation = usePlayerStore((s) => s.currentStation);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
   const volume = usePlayerStore((s) => s.volume);
   const isMuted = usePlayerStore((s) => s.isMuted);
+  const streetAmbienceVolume = usePlayerStore((s) => s.streetAmbienceVolume);
+  const sleepMinutes = usePlayerStore((s) => s.sleepMinutes);
+  const sleepRemainingSec = usePlayerStore((s) => s.sleepRemainingSec);
 
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const playNext = usePlayerStore((s) => s.playNext);
   const playPrev = usePlayerStore((s) => s.playPrev);
   const setVolume = usePlayerStore((s) => s.setVolume);
   const toggleMute = usePlayerStore((s) => s.toggleMute);
+  const setStreetAmbienceVolume = usePlayerStore((s) => s.setStreetAmbienceVolume);
+  const setSleepTimer = usePlayerStore((s) => s.setSleepTimer);
+
+  const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
+  const sleepMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!sleepMenuOpen) return;
+
+    const onPointerDown = (e: MouseEvent) => {
+      if (sleepMenuRef.current && !sleepMenuRef.current.contains(e.target as Node)) {
+        setSleepMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSleepMenuOpen(false);
+    };
+
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sleepMenuOpen]);
 
   const volumePct = (isMuted ? 0 : volume) * 100;
+  const ambiencePct = streetAmbienceVolume * 100;
 
   return (
     <div className="fixed bottom-3 sm:bottom-4 inset-x-0 z-40 px-3 sm:px-6 pointer-events-none">
@@ -117,8 +169,96 @@ export function PlayerDock() {
             </div>
           </div>
 
-          {/* Right: desktop radio volume */}
+          {/* Right: desktop rain mixer and radio volume */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <div
+              className="hidden lg:flex items-center gap-2 pr-1 border-r border-[var(--once-border-hairline)]"
+              title="City rain & street ambience"
+            >
+              <button
+                type="button"
+                onClick={() => setStreetAmbienceVolume(streetAmbienceVolume > 0 ? 0 : 0.45)}
+                aria-label={
+                  streetAmbienceVolume > 0 ? 'Mute rain ambience' : 'Enable rain ambience'
+                }
+                className={`p-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--once-accent)] ${
+                  streetAmbienceVolume > 0
+                    ? 'text-[var(--once-accent)]'
+                    : 'text-[var(--once-text-muted)] hover:text-[var(--once-text-primary)]'
+                }`}
+              >
+                <CloudRain className="w-4 h-4" />
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={streetAmbienceVolume}
+                aria-label="Rain ambience volume"
+                onChange={(e) => setStreetAmbienceVolume(Number(e.target.value))}
+                style={{
+                  background: `linear-gradient(to right, var(--once-accent) ${ambiencePct}%, rgba(255,255,255,0.12) ${ambiencePct}%)`,
+                }}
+                className="once-range w-16 h-1 rounded-full mr-2"
+              />
+            </div>
+
+            <div ref={sleepMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setSleepMenuOpen((prev) => !prev)}
+                aria-haspopup="menu"
+                aria-expanded={sleepMenuOpen}
+                aria-label="Sleep timer"
+                className={`inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-[10px] border text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--once-accent)] ${
+                  sleepMinutes
+                    ? 'bg-[var(--once-accent-soft)] border-[var(--once-accent)]/40 text-[var(--once-text-primary)]'
+                    : 'bg-[#17171D] border-[var(--once-border-hairline)] text-[var(--once-text-secondary)] hover:text-[var(--once-text-primary)] hover:border-[var(--once-border-strong)]'
+                }`}
+              >
+                <Moon
+                  className={`w-3.5 h-3.5 ${sleepMinutes ? 'text-[var(--once-accent)]' : ''}`}
+                />
+                <span className="font-mono-tabular hidden sm:inline">
+                  {sleepMinutes ? formatCountdown(sleepRemainingSec) : 'Sleep'}
+                </span>
+              </button>
+
+              {sleepMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Sleep timer duration"
+                  className="absolute right-0 bottom-11 w-36 rounded-[12px] bg-[#121216]/95 backdrop-blur-xl border border-[var(--once-border-strong)] shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-1.5 z-50"
+                >
+                  <p className="px-2.5 py-1 text-[11px] text-[var(--once-text-muted)]">
+                    Fade-Out Timer
+                  </p>
+                  {SLEEP_OPTIONS.map((opt) => {
+                    const selected = sleepMinutes === opt.minutes;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSleepTimer(opt.minutes);
+                          setSleepMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-[8px] text-xs font-medium transition-colors ${
+                          selected
+                            ? 'bg-[var(--once-accent-soft)] text-[var(--once-text-primary)]'
+                            : 'text-[var(--once-text-secondary)] hover:bg-white/[0.06] hover:text-[var(--once-text-primary)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             <div className="hidden lg:flex items-center gap-2">
               <button
                 type="button"
@@ -151,6 +291,37 @@ export function PlayerDock() {
 
         {/* Mobile and tablet mixer strip keeps volume always visible */}
         <div className="flex lg:hidden items-center justify-between gap-3 sm:gap-4 pt-2 mt-2 border-t border-white/[0.06] w-full min-w-0">
+          <div className="flex items-center gap-2 flex-1 min-w-0">
+            <button
+              type="button"
+              onClick={() => setStreetAmbienceVolume(streetAmbienceVolume > 0 ? 0 : 0.45)}
+              aria-label={
+                streetAmbienceVolume > 0 ? 'Mute rain ambience' : 'Enable rain ambience'
+              }
+              className={`p-1 rounded-md transition-colors shrink-0 ${
+                streetAmbienceVolume > 0
+                  ? 'text-[var(--once-accent)]'
+                  : 'text-[var(--once-text-muted)] hover:text-[var(--once-text-primary)]'
+              }`}
+            >
+              <CloudRain className="w-3.5 h-3.5" />
+            </button>
+            <span className="text-[11px] text-[var(--once-text-muted)] shrink-0">Rain</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={streetAmbienceVolume}
+              aria-label="Rain ambience volume"
+              onChange={(e) => setStreetAmbienceVolume(Number(e.target.value))}
+              style={{
+                background: `linear-gradient(to right, var(--once-accent) ${ambiencePct}%, rgba(255,255,255,0.12) ${ambiencePct}%)`,
+              }}
+              className="once-range flex-1 min-w-0 w-full h-1 rounded-full"
+            />
+          </div>
+
           <div className="flex items-center gap-2 flex-1 min-w-0">
             <button
               type="button"

@@ -3,14 +3,18 @@ import { AudioEngine } from './components/AudioEngine';
 import { DiscoveryCratePanel } from './components/DiscoveryCratePanel';
 import { PlayerDock } from './components/PlayerDock';
 import { TurntableDeck } from './components/TurntableDeck';
-import { usePlayerStore } from './store/usePlayerStore';
+import { WORLD_REGIONS, usePlayerStore } from './store/usePlayerStore';
 
 export default function App() {
+  const countryCode = usePlayerStore((s) => s.countryCode);
   const fetchStations = usePlayerStore((s) => s.fetchStations);
 
   useEffect(() => {
     void fetchStations(true);
   }, [fetchStations]);
+
+  const activeRegion =
+    WORLD_REGIONS.find((r) => r.code === countryCode)?.label || 'Global Broadcasts';
 
   return (
     <div className="relative min-h-screen w-full max-w-full bg-[var(--once-bg-page)] text-[var(--once-text-primary)] pb-36 lg:pb-32 overflow-x-clip">
@@ -31,7 +35,7 @@ export default function App() {
             Live Global Vinyl &amp; Discovery Radio
           </h1>
           <p className="mt-1.5 text-sm text-[var(--once-text-secondary)] break-words">
-            Tuning into live broadcasters from around the world.
+            {`Tuning into ${activeRegion.toLowerCase()} broadcasters across Tokyo, Manila, London, Berlin, Paris, Seoul, New York, and beyond.`}
           </p>
         </div>
 

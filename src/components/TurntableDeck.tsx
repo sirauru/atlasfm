@@ -1,4 +1,4 @@
-import { Loader2, Pause, Play, Radio } from 'lucide-react';
+import { Heart, Loader2, Pause, Play, Radio } from 'lucide-react';
 import { Card, Flex } from './once/OncePrimitives';
 import { StationArtwork } from './StationArtwork';
 import { usePlayerStore } from '../store/usePlayerStore';
@@ -7,11 +7,14 @@ export function TurntableDeck() {
   const currentStation = usePlayerStore((s) => s.currentStation);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
+  const favorites = usePlayerStore((s) => s.favorites);
   const streamNotice = usePlayerStore((s) => s.streamNotice);
 
   const togglePlay = usePlayerStore((s) => s.togglePlay);
+  const toggleFavorite = usePlayerStore((s) => s.toggleFavorite);
   const clearStreamNotice = usePlayerStore((s) => s.clearStreamNotice);
 
+  const isSaved = currentStation ? favorites.some((f) => f.id === currentStation.id) : false;
   const activeSpin = Boolean(currentStation && isPlaying);
 
   return (
@@ -173,6 +176,26 @@ export function TurntableDeck() {
           </div>
 
           <Flex align="center" justify="between" gap="sm" wrap className="pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={!currentStation}
+                onClick={() => currentStation && toggleFavorite(currentStation)}
+                className={`inline-flex items-center gap-2 min-h-[40px] px-3.5 py-2 rounded-[10px] text-xs font-medium border transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--once-accent)] disabled:opacity-40 ${
+                  isSaved
+                    ? 'bg-[var(--once-accent-soft)] border-[var(--once-accent)]/40 text-[var(--once-text-primary)]'
+                    : 'bg-[#17171D] border-[var(--once-border-hairline)] text-[var(--once-text-secondary)] hover:text-[var(--once-text-primary)] hover:border-[var(--once-border-strong)]'
+                }`}
+              >
+                <Heart
+                  className={`w-3.5 h-3.5 ${
+                    isSaved ? 'fill-[var(--once-accent)] text-[var(--once-accent)]' : ''
+                  }`}
+                />
+                <span>{isSaved ? 'Saved in Crate' : 'Save Station'}</span>
+              </button>
+            </div>
+
             {currentStation?.homepage && (
               <a
                 href={currentStation.homepage}

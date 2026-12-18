@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react';
-import { RefreshCw, Volume2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { Heart, RefreshCw, Search, Volume2, X } from 'lucide-react';
 import { Card, SkeletonBlock } from './once/OncePrimitives';
+import { RegionDropdown } from './RegionDropdown';
 import { StationArtwork } from './StationArtwork';
-import { usePlayerStore } from '../store/usePlayerStore';
+import { RADIO_TAGS, usePlayerStore } from '../store/usePlayerStore';
 import { RadioStationItem } from '../types/music';
 
 function StationThumbnail({ station }: { station: RadioStationItem }) {
@@ -22,14 +24,55 @@ export function DiscoveryCratePanel() {
   const stations = usePlayerStore((s) => s.stations);
   const loadingFeed = usePlayerStore((s) => s.loadingFeed);
   const feedError = usePlayerStore((s) => s.feedError);
+  const radioTag = usePlayerStore((s) => s.radioTag);
+  const countryCode = usePlayerStore((s) => s.countryCode);
+  const searchQuery = usePlayerStore((s) => s.searchQuery);
+  const showFavoritesOnly = usePlayerStore((s) => s.showFavoritesOnly);
+  const favorites = usePlayerStore((s) => s.favorites);
   const currentStation = usePlayerStore((s) => s.currentStation);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const setRadioTag = usePlayerStore((s) => s.setRadioTag);
+  const setCountryCode = usePlayerStore((s) => s.setCountryCode);
+  const setSearchQuery = usePlayerStore((s) => s.setSearchQuery);
+  const setShowFavoritesOnly = usePlayerStore((s) => s.setShowFavoritesOnly);
   const fetchStations = usePlayerStore((s) => s.fetchStations);
   const playStation = usePlayerStore((s) => s.playStation);
+  const toggleFavorite = usePlayerStore((s) => s.toggleFavorite);
+
+  const [draftSearch, setDraftSearch] = useState(searchQuery);
+
+  useEffect(() => {
+    setDraftSearch(searchQuery);
+  }, [searchQuery]);
+
+  const handleSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setShowFavoritesOnly(false);
+    setSearchQuery(draftSearch);
+    void fetchStations(false);
+  };
+
+  const handleClearSearch = () => {
+    setDraftSearch('');
+    setSearchQuery('');
+    void fetchStations(false);
+  };
+
+  const displayedStations = showFavoritesOnly
+    ? favorites.filter((f) => {
+        if (!draftSearch.trim()) return true;
+        const q = draftSearch.toLowerCase();
+        return (
+          f.title.toLowerCase().includes(q) ||
+          f.artist.toLowerCase().includes(q) ||
+          f.genre.toLowerCase().includes(q)
+        );
+      })
+    : stations;
 
   let listContent: ReactNode;
 
-  if (loadingFeed) {
+  if (loadingFeed && !showFavoritesOnly) {
     listContent = (
       <div className="space-y-3 py-2">
         {Array.from({ length: 7 }).map((_, i) => (
@@ -44,7 +87,7 @@ export function DiscoveryCratePanel() {
         ))}
       </div>
     );
-  } else if (feedError) {
+  } else if (feedError && !showFavoritesOnly) {
     listContent = (
       <div className="py-12 text-center space-y-3">
         <p className="text-sm text-[var(--once-text-secondary)]">{feedError}</p>
@@ -58,20 +101,23 @@ export function DiscoveryCratePanel() {
         </button>
       </div>
     );
-  } else if (stations.length === 0) {
+  } else if (displayedStations.length === 0) {
     listContent = (
       <div className="py-12 text-center space-y-2">
         <p className="text-sm font-medium text-[var(--once-text-primary)]">
-          No matching stations found
+          {showFavoritesOnly ? 'Your saved crate is empty' : 'No matching stations found'}
         </p>
         <p className="text-xs text-[var(--once-text-muted)] max-w-xs mx-auto">
-          Try again in a moment.
+          {showFavoritesOnly
+            ? 'Heart any live station while listening to bookmark it here.'
+            : 'Try switching back to All World or choosing another genre tag above.'}
         </p>
       </div>
     );
   } else {
-    listContent = stations.map((station) => {
+    listContent = displayedStations.map((station) => {
       const isActive = currentStation?.id === station.id;
+      const saved = favorites.some((f) => f.id === station.id);
 
       return (
         <div
@@ -120,6 +166,21 @@ export function DiscoveryCratePanel() {
           <span className="hidden sm:inline-block font-mono-tabular text-xs text-[var(--once-text-muted)] shrink-0 pr-1">
             {station.countryCode || 'INTL'}
           </span>
+
+          <button
+            type="button"
+            onClick={() => toggleFavorite(station)}
+            aria-label={
+              saved ? `Remove ${station.title} from crate` : `Save ${station.title} to crate`
+            }
+            className="p-2 rounded-lg text-[var(--once-text-muted)] hover:text-[var(--once-text-primary)] hover:bg-white/[0.04] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--once-accent)]"
+          >
+            <Heart
+              className={`w-4 h-4 ${
+                saved ? 'fill-[var(--once-accent)] text-[var(--once-accent)]' : ''
+              }`}
+            />
+          </button>
         </div>
       );
     });
@@ -127,8 +188,87 @@ export function DiscoveryCratePanel() {
 
   return (
     <Card className="flex flex-col h-full min-h-[500px] lg:max-h-[680px]">
-      <div className="flex flex-col flex-1 min-h-0 min-w-0 w-full max-w-full overflow-hidden">
-        <div className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden pr-1 once-scroll divide-y divide-[var(--once-border-hairline)]">
+      {/* Toolbar: saved crate toggle */}
+      <div className="pb-4 border-b border-[var(--once-border-hairline)]">
+        <div className="flex flex-col lg:flex-row lg:items-center items-stretch gap-2.5">
+          <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-0">
+            <Search
+              className="w-4 h-4 text-[var(--once-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={draftSearch}
+              onChange={(e) => setDraftSearch(e.target.value)}
+              placeholder="Search stations worldwide..."
+              aria-label="Search radio stations"
+              className="w-full h-10 pl-9 pr-9 rounded-[10px] bg-[#0D0D10] border border-[var(--once-border-hairline)] text-sm text-[var(--once-text-primary)] placeholder:text-[var(--once-text-muted)] focus:outline-none focus:border-[var(--once-accent)]/70 transition-colors"
+            />
+            {draftSearch && (
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--once-text-muted)] hover:text-[var(--once-text-primary)]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </form>
+
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+            {!showFavoritesOnly && (
+              <RegionDropdown value={countryCode} onChange={setCountryCode} />
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
+              className={`inline-flex items-center justify-center gap-2 h-10 px-3.5 rounded-[10px] text-xs font-medium border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--once-accent)] ${
+                showFavoritesOnly
+                  ? 'bg-[var(--once-accent-soft)] border-[var(--once-accent)]/50 text-[var(--once-text-primary)]'
+                  : 'bg-[#0D0D10] border-[var(--once-border-hairline)] text-[var(--once-text-secondary)] hover:text-[var(--once-text-primary)] hover:border-[var(--once-border-strong)]'
+              }`}
+            >
+              <Heart
+                className={`w-3.5 h-3.5 ${
+                  showFavoritesOnly ? 'fill-[var(--once-accent)] text-[var(--once-accent)]' : ''
+                }`}
+              />
+              <span>Saved ({favorites.length})</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-col flex-1 min-h-0 min-w-0 w-full max-w-full overflow-hidden pt-3">
+        {!showFavoritesOnly && (
+          <div
+            role="group"
+            aria-label="Filter stations by genre tag"
+            className="mt-3 flex items-center gap-1.5 w-full max-w-full overflow-x-auto pb-1 once-scroll"
+          >
+            {RADIO_TAGS.map((tag) => {
+              const isSelected = radioTag.toLowerCase() === tag.toLowerCase();
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setRadioTag(tag)}
+                  className={`whitespace-nowrap shrink-0 px-3 py-1.5 rounded-[8px] text-xs font-medium border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--once-accent)] ${
+                    isSelected
+                      ? 'bg-[#1D1D24] border-[var(--once-border-strong)] text-[var(--once-text-primary)]'
+                      : 'bg-transparent border-[var(--once-border-hairline)] text-[var(--once-text-secondary)] hover:text-[var(--once-text-primary)] hover:bg-white/[0.03]'
+                  }`}
+                >
+                  {tag === 'all' ? 'All Vibes' : `#${tag}`}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="mt-3 flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden pr-1 once-scroll divide-y divide-[var(--once-border-hairline)]">
           {listContent}
         </div>
       </div>

@@ -24,6 +24,7 @@ export function DiscoveryCratePanel() {
   const stations = usePlayerStore((s) => s.stations);
   const loadingFeed = usePlayerStore((s) => s.loadingFeed);
   const feedError = usePlayerStore((s) => s.feedError);
+  const viewMode = usePlayerStore((s) => s.viewMode);
   const radioTag = usePlayerStore((s) => s.radioTag);
   const countryCode = usePlayerStore((s) => s.countryCode);
   const searchQuery = usePlayerStore((s) => s.searchQuery);
@@ -190,7 +191,11 @@ export function DiscoveryCratePanel() {
     <Card className="flex flex-col h-full min-h-[500px] lg:max-h-[680px]">
       {/* Toolbar: saved crate toggle */}
       <div className="pb-4 border-b border-[var(--once-border-hairline)]">
-        <div className="flex flex-col lg:flex-row lg:items-center items-stretch gap-2.5">
+        <div
+          className={`flex flex-col ${
+            viewMode === 'globe' ? '' : 'lg:flex-row lg:items-center'
+          } items-stretch gap-2.5`}
+        >
           <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-0">
             <Search
               className="w-4 h-4 text-[var(--once-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"

@@ -380,21 +380,222 @@ async function fetchJsonInBatches(
   return raw;
 }
 
+const GUARANTEED_GLOBE_COUNTRIES = [
+  'PH', 'JP', 'KR', 'SG', 'TH', 'ID', 'MY', 'VN', 'TW', 'HK',
+  'IN', 'AU', 'NZ', 'GB', 'IE', 'FR', 'DE', 'NL', 'BE', 'IT',
+  'ES', 'PT', 'SE', 'NO', 'FI', 'DK', 'CH', 'AT', 'PL', 'CZ',
+  'GR', 'UA', 'RO', 'HU', 'TR', 'US', 'CA', 'MX', 'BR', 'AR',
+  'CL', 'CO', 'PE', 'ZA', 'EG', 'NG', 'KE', 'MA', 'AE', 'IL',
+];
+
+const MULTI_CITY_GEO_COUNTRIES = [
+  'PH', 'JP', 'KR', 'ID', 'TH', 'IN', 'AU', 'NZ', 'GB', 'FR', 'DE', 'ES',
+  'IT', 'PL', 'SE', 'NO', 'US', 'CA', 'MX', 'BR', 'AR', 'CO', 'ZA', 'TR',
+];
+
+/*
+ * DOCU: Puts stations with a distinct city position first, so one country shows many cities
+ * @param {NormalizedStation[]} list - Stations from one country
+ * @returns {NormalizedStation[]} - Same stations, one per city bucket first
+ *
+ */
+function orderBucketByCityDiversity(list: NormalizedStation[]): NormalizedStation[] {
+  const picked: NormalizedStation[] = [];
+  const rest: NormalizedStation[] = [];
+  const seenCityBuckets = new Set<string>();
+
+  const geoFirst = [...list].sort((a, b) => {
+    const aHas = a.geoLat !== null ? 1 : 0;
+    const bHas = b.geoLat !== null ? 1 : 0;
+    if (aHas !== bHas) return bHas - aHas;
+    return (b.clickCount || 0) - (a.clickCount || 0);
+  });
+
+  for (const st of geoFirst) {
+    if (st.geoLat !== null && st.geoLong !== null) {
+      const bucket = `${Math.round(st.geoLat / 0.55)}:${Math.round(st.geoLong / 0.55)}`;
+      if (!seenCityBuckets.has(bucket)) {
+        seenCityBuckets.add(bucket);
+        picked.push(st);
+        continue;
+      }
+    }
+    rest.push(st);
+  }
+
+  return [...picked, ...rest];
+}
+
+/*
+ * DOCU: Picks stations round-robin across countries, so no single country fills the list
+ * @param {NormalizedStation[]} stations - Stations to choose from
+ * @param {number} targetCount - Number of stations wanted
+ * @returns {NormalizedStation[]} - Mixed station list
+ *
+ */
+function diversifyByCountry(stations: NormalizedStation[], targetCount = 72): NormalizedStation[] {
+  const buckets = new Map<string, NormalizedStation[]>();
+  for (const st of stations) {
+    const code = st.countryCode || 'INTL';
+    const list = buckets.get(code) ?? [];
+    list.push(st);
+    buckets.set(code, list);
+  }
+
+  for (const [code, list] of buckets.entries()) {
+    buckets.set(code, orderBucketByCityDiversity(list));
+  }
+
+  const result: NormalizedStation[] = [];
+  const keys = Array.from(buckets.keys());
+  let round = 0;
+
+  while (result.length < targetCount) {
+    let addedInRound = false;
+    for (const key of keys) {
+      const list = buckets.get(key);
+      if (list && round < list.length) {
+        result.push(list[round]);
+        addedInRound = true;
+        if (result.length >= targetCount) break;
+      }
+    }
+    if (!addedInRound) break;
+    round += 1;
+  }
+
+  return result;
+}
+
+let inFlightGlobeBuild: Promise<{ stations: NormalizedStation[] } | null> | null = null;
+let lastGoodGlobePayload: { stations: NormalizedStation[] } | null = null;
+
+/*
+ * DOCU: Returns the worldwide station set for the globe. Uses the cache first, shares one
+ * build between callers, and falls back to the last good result when upstream fails
+ * @returns {Promise<{ stations: NormalizedStation[] } | null>} - Station set, or null when nothing was ever built
+ *
+ */
+async function getOrBuildGlobePayload(): Promise<{ stations: NormalizedStation[] } | null> {
+  const cacheKey = 'globe::all::all::';
+  const cached = radioCache.get(cacheKey) as
+    | CacheEntry<{ stations: NormalizedStation[] }>
+    | undefined;
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  if (inFlightGlobeBuild) {
+    return inFlightGlobeBuild;
+  }
+
+  inFlightGlobeBuild = (async () => {
+    for (const mirror of RADIO_MIRRORS) {
+      try {
+        const buildUrl = (opts: {
+          limit: string;
+          order: string;
+          hasGeo?: boolean;
+          country?: string;
+          offset?: number;
+        }) => {
+          const params = new URLSearchParams({
+            limit: opts.limit,
+            hidebroken: 'true',
+            order: opts.order,
+            reverse: 'true',
+          });
+          if (opts.country) params.set('countrycode', opts.country);
+          if (opts.hasGeo) params.set('has_geo_info', 'true');
+          if (opts.offset) params.set('offset', String(opts.offset));
+          return `${mirror}/json/stations/search?${params.toString()}`;
+        };
+
+        const urls = [
+          buildUrl({ limit: '500', order: 'clickcount' }),
+          buildUrl({ limit: '350', order: 'votes' }),
+          buildUrl({ limit: '500', order: 'clickcount', hasGeo: true }),
+          ...GUARANTEED_GLOBE_COUNTRIES.map((cc) =>
+            buildUrl({ limit: '40', order: 'clickcount', country: cc })
+          ),
+          ...MULTI_CITY_GEO_COUNTRIES.map((cc) =>
+            buildUrl({ limit: '250', order: 'clickcount', country: cc, hasGeo: true })
+          ),
+          ...MULTI_CITY_GEO_COUNTRIES.map((cc) =>
+            buildUrl({
+              limit: '250',
+              order: 'clickcount',
+              country: cc,
+              hasGeo: true,
+              offset: 250,
+            })
+          ),
+          ...MULTI_CITY_GEO_COUNTRIES.map((cc) =>
+            buildUrl({ limit: '100', order: 'votes', country: cc, hasGeo: true })
+          ),
+        ];
+
+        const raw = await fetchJsonInBatches(urls, 8, 9000);
+        if (raw.length === 0) continue;
+
+        const normalized = normalizeStationsList(raw, 'all');
+        const finalStations = diversifyByCountry(normalized, 1600);
+        if (finalStations.length === 0) continue;
+
+        const payload = { stations: finalStations };
+        lastGoodGlobePayload = payload;
+        radioCache.set(cacheKey, {
+          data: payload,
+          expiresAt: Date.now() + 1000 * 60 * 25,
+        });
+        radioCache.set('list::all::all::', {
+          data: { stations: diversifyByCountry(finalStations, 260) },
+          expiresAt: Date.now() + 1000 * 60 * 25,
+        });
+        return payload;
+      } catch {
+        // Try the next mirror
+      }
+    }
+    return lastGoodGlobePayload;
+  })().finally(() => {
+    inFlightGlobeBuild = null;
+  });
+
+  return inFlightGlobeBuild;
+}
+
 app.get('/api/radio/stations', async (req, res) => {
   const rawTag = typeof req.query.tag === 'string' ? req.query.tag.trim().toLowerCase() : 'all';
   const rawCountry =
     typeof req.query.country === 'string' ? req.query.country.trim().toUpperCase() : 'ALL';
   const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const isGlobeScope = req.query.scope === 'globe';
 
   const safeTag = rawTag.replace(/[^a-z0-9\- ]/g, '').slice(0, 32) || 'all';
   const safeCountry = rawCountry.replace(/[^A-Z]/g, '').slice(0, 3) || 'ALL';
   const safeQuery = rawQuery.slice(0, 60);
 
-  const cacheKey = `list::${safeTag}::${safeCountry}::${safeQuery.toLowerCase()}`;
+  const isGlobalAll = safeCountry === 'ALL' && safeTag === 'all' && !safeQuery;
+  const cacheKey = `${isGlobeScope ? 'globe' : 'list'}::${safeTag}::${safeCountry}::${safeQuery.toLowerCase()}`;
   const cached = radioCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     res.json(cached.data);
     return;
+  }
+
+  if (isGlobalAll) {
+    const globePayload = await getOrBuildGlobePayload();
+    if (globePayload) {
+      if (isGlobeScope) {
+        res.json(globePayload);
+        return;
+      }
+      const listPayload = { stations: diversifyByCountry(globePayload.stations, 260) };
+      radioCache.set(cacheKey, { data: listPayload, expiresAt: Date.now() + 1000 * 60 * 25 });
+      res.json(listPayload);
+      return;
+    }
   }
 
   for (const mirror of RADIO_MIRRORS) {
@@ -415,7 +616,13 @@ app.get('/api/radio/stations', async (req, res) => {
       const raw = await fetchJsonInBatches([url], 1, 9000);
       if (raw.length === 0) continue;
 
-      const payload = { stations: normalizeStationsList(raw, safeTag).slice(0, 96) };
+      const normalized = normalizeStationsList(raw, safeTag);
+      const finalStations =
+        safeCountry === 'ALL' && !safeQuery
+          ? diversifyByCountry(normalized, 96)
+          : normalized.slice(0, 96);
+
+      const payload = { stations: finalStations };
       radioCache.set(cacheKey, { data: payload, expiresAt: Date.now() + 1000 * 60 * 5 });
       res.json(payload);
       return;
@@ -425,6 +632,82 @@ app.get('/api/radio/stations', async (req, res) => {
   }
 
   res.status(502).json({ error: 'Global radio directory mirrors temporarily unreachable.' });
+});
+
+const capitalsCache: {
+  data: Record<string, { lat: number; lon: number; capital: string; country: string }>;
+  expiresAt: number;
+} = { data: {}, expiresAt: 0 };
+
+app.get('/api/geo/capitals', async (_req, res) => {
+  if (capitalsCache.expiresAt > Date.now() && Object.keys(capitalsCache.data).length > 0) {
+    res.json({ capitals: capitalsCache.data });
+    return;
+  }
+
+  const merged: Record<string, { lat: number; lon: number; capital: string; country: string }> =
+    {};
+
+  for (const [code, info] of Object.entries(COUNTRY_COORDS)) {
+    const [capitalPart, ...countryParts] = info.label.split(',');
+    merged[code] = {
+      lat: info.lat,
+      lon: info.lon,
+      capital: capitalPart?.trim() || info.label,
+      country: countryParts.join(',').trim() || info.label,
+    };
+  }
+
+  try {
+    const upstream = await fetchWithTimeout(
+      'https://restcountries.com/v3.1/all?fields=cca2,capital,capitalInfo,latlng,name',
+      { headers: { Accept: 'application/json' } },
+      7000
+    );
+
+    if (upstream.ok) {
+      const rows = (await upstream.json()) as Array<{
+        cca2?: string;
+        capital?: string[];
+        capitalInfo?: { latlng?: number[] };
+        latlng?: number[];
+        name?: { common?: string };
+      }>;
+
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          const code = typeof row.cca2 === 'string' ? row.cca2.trim().toUpperCase() : '';
+          if (!code) continue;
+
+          const capLatLng = row.capitalInfo?.latlng;
+          const fallbackLatLng = row.latlng;
+          const pair =
+            Array.isArray(capLatLng) && capLatLng.length === 2
+              ? capLatLng
+              : Array.isArray(fallbackLatLng) && fallbackLatLng.length === 2
+                ? fallbackLatLng
+                : null;
+          if (!pair) continue;
+
+          const [lat, lon] = pair;
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+          merged[code] = {
+            lat,
+            lon,
+            capital: row.capital?.[0] || row.name?.common || code,
+            country: row.name?.common || code,
+          };
+        }
+      }
+    }
+  } catch {
+    // Serve the static table when REST Countries times out
+  }
+
+  capitalsCache.data = merged;
+  capitalsCache.expiresAt = Date.now() + 1000 * 60 * 60 * 24;
+  res.json({ capitals: merged });
 });
 
 app.get('/api/weather', async (req, res) => {
@@ -480,10 +763,9 @@ app.get('/api/weather', async (req, res) => {
               country_code?: string;
             }>;
           };
-          const match =
-            geoJson.results?.find(
-              (r) => !countryCode || r.country_code?.toUpperCase() === countryCode
-            ) || geoJson.results?.[0];
+          const match = geoJson.results?.find(
+            (r) => !countryCode || r.country_code?.toUpperCase() === countryCode
+          );
           if (match) {
             coords = {
               lat: match.latitude,
@@ -620,6 +902,10 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`VibeCrate server running on http://0.0.0.0:${PORT}`);
+    void getOrBuildGlobePayload();
+    setInterval(() => {
+      void getOrBuildGlobePayload();
+    }, 1000 * 60 * 20);
   });
 }
 

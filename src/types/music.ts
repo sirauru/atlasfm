@@ -1,4 +1,5 @@
 export type RightPanelTab = 'stations' | 'info';
+export type ViewMode = 'deck' | 'globe';
 
 export type WeatherMood = 'clear' | 'cloudy' | 'rain' | 'snow' | 'storm';
 
@@ -32,6 +33,29 @@ export interface RadioStationItem {
   clickCount?: number;
   geoLat?: number | null;
   geoLong?: number | null;
+}
+
+export type BeaconColorVariant = 'cyan' | 'amber' | 'emerald';
+
+export interface CountryCapitalInfo {
+  lat: number;
+  lon: number;
+  capital: string;
+  country: string;
+}
+
+export interface SignalHub {
+  id: string;
+  city: string;
+  country: string;
+  countryCode: string;
+  lat: number;
+  lon: number;
+  stationCount: number;
+  stations: RadioStationItem[];
+  primaryStation: RadioStationItem;
+  colorVariant: BeaconColorVariant;
+  hasExactCoords: boolean;
 }
 
 export type CrateItem = RadioStationItem;

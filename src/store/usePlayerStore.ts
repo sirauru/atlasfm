@@ -1,6 +1,16 @@
 import { create } from 'zustand';
-import { RadioStationItem, StationWeather } from '../types/music';
+import {
+  CountryCapitalInfo,
+  RadioStationItem,
+  StationWeather,
+  ViewMode,
+} from '../types/music';
 import { getAmbientColorPalette } from '../lib/artwork';
+import {
+  FALLBACK_CAPITALS,
+  fetchCountryCapitals,
+  resolveStationCoords,
+} from '../lib/geoCoords';
 
 const FAVORITES_STORAGE_KEY = 'atlasfm:radio-favorites:v1';
 
@@ -83,13 +93,16 @@ export const WORLD_REGIONS: WorldRegionOption[] = [
 ];
 
 interface PlayerState {
+  viewMode: ViewMode;
   radioTag: string;
   countryCode: string;
   searchQuery: string;
   showFavoritesOnly: boolean;
 
   stations: RadioStationItem[];
+  globalStations: RadioStationItem[];
   favorites: RadioStationItem[];
+  countryCapitals: Record<string, CountryCapitalInfo>;
   loadingFeed: boolean;
   feedError: string | null;
 
@@ -111,6 +124,9 @@ interface PlayerState {
   consecutiveErrors: number;
   shareModalOpen: boolean;
 
+  setViewMode: (mode: ViewMode) => void;
+  loadCountryCapitals: () => Promise<void>;
+
   setRadioTag: (tag: string) => void;
   setCountryCode: (code: string) => void;
   setSearchQuery: (q: string) => void;
@@ -121,6 +137,7 @@ interface PlayerState {
   tickSleepTimer: () => void;
 
   fetchStations: (autoSelectFirst?: boolean) => Promise<void>;
+  fetchGlobalStations: () => Promise<void>;
   fetchWeather: (station: RadioStationItem) => Promise<void>;
   playStation: (station: RadioStationItem, autoPlay?: boolean) => void;
   togglePlay: () => void;
@@ -168,13 +185,16 @@ export function computeAmbientRgb(
 let activeWeatherRequestId = 0;
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
+  viewMode: 'deck',
   radioTag: 'all',
   countryCode: 'ALL',
   searchQuery: '',
   showFavoritesOnly: false,
 
   stations: [],
+  globalStations: [],
   favorites: loadSavedFavorites(),
+  countryCapitals: FALLBACK_CAPITALS,
   loadingFeed: true,
   feedError: null,
 
@@ -195,6 +215,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   streamNotice: null,
   consecutiveErrors: 0,
   shareModalOpen: false,
+
+  setViewMode: (viewMode) => set({ viewMode }),
+
+  loadCountryCapitals: async () => {
+    const capitals = await fetchCountryCapitals();
+    set({ countryCapitals: capitals });
+  },
 
   setRadioTag: (radioTag) => {
     set({ radioTag, showFavoritesOnly: false });
@@ -239,8 +266,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set({ sleepRemainingSec: sleepRemainingSec - 1 });
   },
 
+  fetchGlobalStations: async () => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const res = await fetch('/api/radio/stations?tag=all&country=ALL&q=&scope=globe');
+        if (res.ok) {
+          const data = (await res.json()) as { stations?: RadioStationItem[] };
+          if (Array.isArray(data.stations) && data.stations.length > 0) {
+            set({ globalStations: data.stations });
+            return;
+          }
+        }
+      } catch {
+        // Retry once after a short delay
+      }
+
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+    }
+  },
+
   fetchStations: async (autoSelectFirst = false) => {
-    const { radioTag, countryCode, searchQuery, currentStation } = get();
+    const { radioTag, countryCode, searchQuery, currentStation, globalStations } = get();
     set({ loadingFeed: true, feedError: null });
 
     try {
@@ -258,7 +306,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       const data = (await res.json()) as { stations?: RadioStationItem[] };
       const loadedStations = Array.isArray(data.stations) ? data.stations : [];
 
-      set({ stations: loadedStations, loadingFeed: false });
+      set({
+        stations: loadedStations,
+        globalStations: globalStations.length > 0 ? globalStations : loadedStations,
+        loadingFeed: false,
+      });
 
       if ((autoSelectFirst || !currentStation) && loadedStations.length > 0) {
         const first = loadedStations[0];
@@ -282,9 +334,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     try {
       const params = new URLSearchParams();
-      if (typeof station.geoLat === 'number' && typeof station.geoLong === 'number') {
-        params.set('lat', String(station.geoLat));
-        params.set('lon', String(station.geoLong));
+      const resolved = resolveStationCoords(station, get().countryCapitals);
+      if (resolved?.hasExactCoords) {
+        params.set('lat', String(resolved.lat));
+        params.set('lon', String(resolved.lon));
       }
       if (station.state) params.set('city', station.state);
       if (station.country) params.set('country', station.country);
@@ -401,8 +454,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   handleStreamError: (reason) => {
     const { consecutiveErrors, stations, currentStation } = get();
     const nextCount = consecutiveErrors + 1;
+    const idx = currentStation ? stations.findIndex((i) => i.id === currentStation.id) : -1;
 
-    if (nextCount >= 3 || stations.length <= 1) {
+    if (nextCount >= 3 || stations.length <= 1 || idx < 0) {
       set({
         isPlaying: false,
         isBuffering: false,
@@ -413,8 +467,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       return;
     }
 
-    const idx = currentStation ? stations.findIndex((i) => i.id === currentStation.id) : -1;
-    const nextStation = stations[(idx + 1 + stations.length) % stations.length];
+    const nextStation = stations[(idx + 1) % stations.length];
 
     set({
       consecutiveErrors: nextCount,

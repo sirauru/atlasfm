@@ -1,0 +1,6 @@
+{
+  "name": "VibeCrate — Indie Music & Vinyl Discovery Radio",
+  "description": "An independent music and live global vinyl radio player featuring tactile turntable acoustics, artist lore, lyrics, and shareable crate cards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -402,6 +402,10 @@ export function SignalGlobe() {
   const countryCapitals = usePlayerStore((s) => s.countryCapitals);
   const ambientRgb = usePlayerStore((s) => s.ambientRgb);
   const weather = usePlayerStore((s) => s.weather);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const isBuffering = usePlayerStore((s) => s.isBuffering);
+  const streamNotice = usePlayerStore((s) => s.streamNotice);
+  const clearStreamNotice = usePlayerStore((s) => s.clearStreamNotice);
   const playStation = usePlayerStore((s) => s.playStation);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -1240,6 +1244,12 @@ export function SignalGlobe() {
     sceneApiRef.current?.setAtmosphereColor(ambientRgb);
   }, [ambientRgb]);
 
+  useEffect(() => {
+    if (!streamNotice) return;
+    const id = window.setTimeout(clearStreamNotice, 7000);
+    return () => window.clearTimeout(id);
+  }, [streamNotice, clearStreamNotice]);
+
   const handleTeleportRandom = () => {
     if (hubs.length === 0) return;
 
@@ -1314,6 +1324,34 @@ export function SignalGlobe() {
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {(streamNotice || (isBuffering && isPlaying && currentStation)) && (
+        <div className="pointer-events-none absolute top-14 sm:top-16 inset-x-3.5 sm:inset-x-4 z-20 flex justify-center">
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto inline-flex items-center gap-3 max-w-full px-3.5 py-2 rounded-[11px] bg-[#121216]/96 border border-[var(--once-border-strong)] shadow-[0_12px_28px_rgba(0,0,0,0.6)] text-xs text-[var(--once-text-secondary)]"
+          >
+            {streamNotice ? (
+              <>
+                <span className="truncate">{streamNotice}</span>
+                <button
+                  type="button"
+                  onClick={clearStreamNotice}
+                  className="text-[var(--once-text-primary)] hover:underline whitespace-nowrap shrink-0"
+                >
+                  Dismiss
+                </button>
+              </>
+            ) : (
+              <span className="truncate">
+                Tuning to <span className="text-[var(--once-text-primary)]">{currentStation?.title}</span>
+                ...
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {hovered && (
         <div

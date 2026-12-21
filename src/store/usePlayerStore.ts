@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import {
   CountryCapitalInfo,
   RadioStationItem,
+  RightPanelTab,
   StationWeather,
   ViewMode,
 } from '../types/music';
@@ -94,6 +95,7 @@ export const WORLD_REGIONS: WorldRegionOption[] = [
 
 interface PlayerState {
   viewMode: ViewMode;
+  activeTab: RightPanelTab;
   radioTag: string;
   countryCode: string;
   searchQuery: string;
@@ -125,6 +127,7 @@ interface PlayerState {
   shareModalOpen: boolean;
 
   setViewMode: (mode: ViewMode) => void;
+  setActiveTab: (tab: RightPanelTab) => void;
   loadCountryCapitals: () => Promise<void>;
 
   setRadioTag: (tag: string) => void;
@@ -186,6 +189,7 @@ let activeWeatherRequestId = 0;
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
   viewMode: 'deck',
+  activeTab: 'stations',
   radioTag: 'all',
   countryCode: 'ALL',
   searchQuery: '',
@@ -218,6 +222,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   setViewMode: (viewMode) => set({ viewMode }),
 
+  setActiveTab: (activeTab) => set({ activeTab }),
+
   loadCountryCapitals: async () => {
     const capitals = await fetchCountryCapitals();
     set({ countryCapitals: capitals });
@@ -229,7 +235,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   setCountryCode: (countryCode) => {
-    set({ countryCode, showFavoritesOnly: false });
+    set({ countryCode, showFavoritesOnly: false, activeTab: 'stations' });
     void get().fetchStations(false);
   },
 

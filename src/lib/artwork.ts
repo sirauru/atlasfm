@@ -1,6 +1,6 @@
-import obsidianCover from '../assets/images/vinyl_cover_obsidian_1797243662919.jpg';
-import jazzNoirCover from '../assets/images/vinyl_cover_jazz_noir_1797243662488.jpg';
-import lofiTapeCover from '../assets/images/vinyl_cover_lofi_tape_1797243662465.jpg';
+import obsidianCover from '../assets/images/vinyl_cover_obsidian.webp';
+import jazzNoirCover from '../assets/images/vinyl_cover_jazz_noir.webp';
+import lofiTapeCover from '../assets/images/vinyl_cover_lofi_tape.webp';
 
 const FALLBACK_COVERS = [obsidianCover, jazzNoirCover, lofiTapeCover];
 
@@ -157,4 +157,30 @@ export function getAmbientColorPalette(seed: string, genre = ''): string {
     hash = (hash * 33 + seed.charCodeAt(i)) >>> 0;
   }
   return palettes[hash % palettes.length];
+}
+
+/*
+ * DOCU: Formats a number of seconds as m:ss
+ * @param {number} seconds - Length in seconds
+ * @returns {string} - Text such as "3:07", or "0:00" for invalid input
+ *
+ */
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0:00';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+/*
+ * DOCU: Shortens a large count, for example 12400 becomes 12.4k
+ * @param {number} count - Number to shorten
+ * @returns {string} - Short text, or "0" for invalid input
+ *
+ */
+export function formatCompactCount(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return '0';
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}k`;
+  return String(count);
 }

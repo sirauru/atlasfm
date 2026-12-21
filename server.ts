@@ -585,7 +585,7 @@ app.get('/api/radio/stations', async (req, res) => {
   }
 
   if (isGlobalAll) {
-    const globePayload = await getOrBuildGlobePayload();
+    const globePayload = isGlobeScope ? await getOrBuildGlobePayload() : lastGoodGlobePayload;
     if (globePayload) {
       if (isGlobeScope) {
         res.json(globePayload);
@@ -909,4 +909,8 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  void startServer();
+}
+
+export default app;

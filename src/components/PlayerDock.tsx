@@ -81,7 +81,7 @@ export function PlayerDock() {
 
   return (
     <div className="fixed bottom-3 sm:bottom-4 inset-x-0 z-40 px-3 sm:px-6 pointer-events-none">
-      <div className="max-w-[1200px] mx-auto pointer-events-auto rounded-[16px] bg-[var(--once-bg-glass)] backdrop-blur-xl border border-[var(--once-border-strong)] shadow-[0_20px_50px_rgba(0,0,0,0.75)] px-3.5 sm:px-5 py-2.5 lg:py-0 lg:h-[72px] flex flex-col lg:flex-row lg:items-center lg:justify-between lg:gap-5">
+      <div className="max-w-[1200px] mx-auto pointer-events-auto rounded-[16px] bg-[#121216] lg:bg-[var(--once-bg-glass)] lg:backdrop-blur-xl border border-[var(--once-border-strong)] shadow-[0_20px_50px_rgba(0,0,0,0.75)] px-3.5 sm:px-5 py-2.5 lg:py-0 lg:h-[72px] flex flex-col lg:flex-row lg:items-center lg:justify-between lg:gap-5">
         {/* Primary row: station summary, transport and desktop sliders */}
         <div className="flex items-center justify-between gap-2.5 sm:gap-4 w-full">
           {/* Left: current station summary */}

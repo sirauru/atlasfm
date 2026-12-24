@@ -6,6 +6,18 @@ class WebAudioFxEngine {
   private analyser: AnalyserNode | null = null;
   private freqBuffer: Uint8Array<ArrayBuffer> | null = null;
 
+  constructor() {
+    if (typeof document === 'undefined') return;
+
+    const unlock = () => {
+      if (this.ctx && this.ctx.state !== 'running') {
+        void this.ctx.resume().catch(() => {});
+      }
+    };
+    document.addEventListener('pointerup', unlock);
+    document.addEventListener('click', unlock);
+  }
+
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
 
@@ -119,7 +131,7 @@ class WebAudioFxEngine {
     }
 
     if (this.ambienceGain) {
-      this.ambienceGain.gain.setTargetAtTime(clamped * 0.36, ctx.currentTime, 0.12);
+      this.ambienceGain.gain.setTargetAtTime(clamped * 0.8, ctx.currentTime, 0.12);
     }
   }
 

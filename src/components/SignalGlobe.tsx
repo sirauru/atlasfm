@@ -4,7 +4,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import countries50m from 'world-atlas/countries-50m.json';
-import { Compass, Minus, Plus, Radio, RotateCcw } from 'lucide-react';
+import countries110m from 'world-atlas/countries-110m.json';
+import { ArrowUpDown, Compass, Minus, Plus, Radio, RotateCcw } from 'lucide-react';
 import { Card } from './once/OncePrimitives';
 import { usePlayerStore } from '../store/usePlayerStore';
 import {
@@ -103,11 +104,16 @@ interface EarthTextures {
  * and ocean glint, and a soft cloud layer
  * @param {number} maxAnisotropy - Highest anisotropy the GPU supports
  * @param {number} maxTextureSize - Largest texture the GPU supports
+ * @param {boolean} isLite - Lowers texture size and detail when true
  * @returns {EarthTextures} - Day, night mask and cloud textures
  *
  */
-function buildEarthShaderTextures(maxAnisotropy: number, maxTextureSize: number): EarthTextures {
-  const width = maxTextureSize >= 4096 ? 4096 : 2048;
+function buildEarthShaderTextures(
+  maxAnisotropy: number,
+  maxTextureSize: number,
+  isLite: boolean
+): EarthTextures {
+  const width = !isLite && maxTextureSize >= 4096 ? 4096 : 2048;
   const height = width / 2;
   const texScale = width / 2048;
 
@@ -116,17 +122,20 @@ function buildEarthShaderTextures(maxAnisotropy: number, maxTextureSize: number)
   dayCanvas.height = height;
   const dCtx = dayCanvas.getContext('2d')!;
 
+  const nightScale = isLite ? 0.5 : 1;
   const nightCanvas = document.createElement('canvas');
-  nightCanvas.width = width;
-  nightCanvas.height = height;
+  nightCanvas.width = width * nightScale;
+  nightCanvas.height = height * nightScale;
   const nCtx = nightCanvas.getContext('2d')!;
+  nCtx.scale(nightScale, nightScale);
 
   const cloudCanvas = document.createElement('canvas');
   cloudCanvas.width = 1024;
   cloudCanvas.height = 512;
   const cCtx = cloudCanvas.getContext('2d')!;
 
-  const topology = countries50m as unknown as Topology<{
+  const atlas = isLite ? countries110m : countries50m;
+  const topology = atlas as unknown as Topology<{
     countries: GeometryCollection;
   }>;
   const geo = feature(topology, topology.objects.countries);
@@ -181,21 +190,23 @@ function buildEarthShaderTextures(maxAnisotropy: number, maxTextureSize: number)
   dCtx.fillStyle = oceanGrad;
   dCtx.fillRect(0, 0, width, height);
 
-  dCtx.save();
-  dCtx.lineJoin = 'round';
-  dCtx.strokeStyle = 'rgba(42, 146, 198, 0.28)';
-  dCtx.lineWidth = 8 * texScale;
-  for (const feat of geo.features) {
-    traceFeature(dCtx, feat);
-    dCtx.stroke();
+  if (!isLite) {
+    dCtx.save();
+    dCtx.lineJoin = 'round';
+    dCtx.strokeStyle = 'rgba(42, 146, 198, 0.28)';
+    dCtx.lineWidth = 8 * texScale;
+    for (const feat of geo.features) {
+      traceFeature(dCtx, feat);
+      dCtx.stroke();
+    }
+    dCtx.strokeStyle = 'rgba(56, 178, 224, 0.14)';
+    dCtx.lineWidth = 18 * texScale;
+    for (const feat of geo.features) {
+      traceFeature(dCtx, feat);
+      dCtx.stroke();
+    }
+    dCtx.restore();
   }
-  dCtx.strokeStyle = 'rgba(56, 178, 224, 0.14)';
-  dCtx.lineWidth = 18 * texScale;
-  for (const feat of geo.features) {
-    traceFeature(dCtx, feat);
-    dCtx.stroke();
-  }
-  dCtx.restore();
 
   const landGrad = dCtx.createLinearGradient(0, 0, 0, height);
   landGrad.addColorStop(0.0, '#6B7785');
@@ -407,9 +418,20 @@ export function SignalGlobe() {
   const streamNotice = usePlayerStore((s) => s.streamNotice);
   const clearStreamNotice = usePlayerStore((s) => s.clearStreamNotice);
   const playStation = usePlayerStore((s) => s.playStation);
+  const fetchGlobalStations = usePlayerStore((s) => s.fetchGlobalStations);
+
+  useEffect(() => {
+    if (globalStations.length >= 500) return;
+
+    const id = window.setInterval(() => {
+      void fetchGlobalStations();
+    }, 15000);
+    return () => window.clearInterval(id);
+  }, [globalStations.length, fetchGlobalStations]);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [hovered, setHovered] = useState<HoveredTooltipState | null>(null);
+  const [scrollPage, setScrollPage] = useState(false);
 
   const stationPool = useMemo(() => {
     const merged = new Map<string, RadioStationItem>();
@@ -462,6 +484,7 @@ export function SignalGlobe() {
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
+    const isLite = isSoftwareGl || window.matchMedia('(pointer: coarse)').matches;
     const width = Math.max(260, container.clientWidth);
     const height = Math.max(320, container.clientHeight);
 
@@ -472,13 +495,15 @@ export function SignalGlobe() {
     camera.position.set(0.42, 0.56, 2.82);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: !isLite,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isLite ? 1.5 : 2)
+    );
     renderer.setSize(width, height);
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
@@ -492,8 +517,9 @@ export function SignalGlobe() {
 
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
     const maxTextureSize = renderer.capabilities.maxTextureSize || 2048;
-    const earthTextures = buildEarthShaderTextures(maxAnisotropy, maxTextureSize);
-    const globeGeo = new THREE.SphereGeometry(1, 96, 96);
+    const earthTextures = buildEarthShaderTextures(maxAnisotropy, maxTextureSize, isLite);
+    const globeSegments = isLite ? 48 : 96;
+    const globeGeo = new THREE.SphereGeometry(1, globeSegments, globeSegments);
     const globeMat = new THREE.ShaderMaterial({
       uniforms: {
         uDayMap: { value: earthTextures.dayMap },
@@ -591,7 +617,9 @@ export function SignalGlobe() {
       transparent: true,
       depthWrite: false,
     });
-    globeGroup.add(new THREE.Mesh(cloudGeo, cloudMat));
+    if (!isLite) {
+      globeGroup.add(new THREE.Mesh(cloudGeo, cloudMat));
+    }
 
     const graticuleGeo = buildGraticuleGeometry(1.006);
     const graticuleMat = new THREE.LineBasicMaterial({
@@ -604,7 +632,8 @@ export function SignalGlobe() {
     const tunerDialGroup = buildEquatorialTunerDial();
     scene.add(tunerDialGroup);
 
-    const atmosphereGeo = new THREE.SphereGeometry(1.135, 64, 64);
+    const atmosphereSegments = isLite ? 32 : 64;
+    const atmosphereGeo = new THREE.SphereGeometry(1.135, atmosphereSegments, atmosphereSegments);
     const atmosphereMat = new THREE.ShaderMaterial({
       uniforms: {
         uColor: { value: new THREE.Color(0x38bdf8) },
@@ -1070,6 +1099,12 @@ export function SignalGlobe() {
     let frameId = 0;
     let disposed = false;
     const clock = new THREE.Clock();
+    let isVisible = true;
+    let lastFrame = 0;
+    const visibilityObserver = new IntersectionObserver(([entry]) => {
+      isVisible = entry.isIntersecting;
+    });
+    visibilityObserver.observe(container);
 
     /*
      * DOCU: Waits for the GPU to finish the frame before the next one, used on software rendering
@@ -1104,6 +1139,13 @@ export function SignalGlobe() {
 
     function tick() {
       if (disposed) return;
+
+      if (!isSoftwareGl) {
+        frameId = window.requestAnimationFrame(tick);
+        const now = performance.now();
+        if (!isVisible || (isLite && now - lastFrame < 31)) return;
+        lastFrame = now;
+      }
 
       const delta = Math.min(0.1, clock.getDelta());
       const elapsed = clock.getElapsedTime();
@@ -1164,13 +1206,11 @@ export function SignalGlobe() {
         entry.hitMesh.scale.setScalar(zoomScale);
       }
 
-      controls.update();
+      controls.update(delta);
       renderer.render(scene, camera);
 
       if (isSoftwareGl) {
         afterDraw(tick);
-      } else {
-        frameId = window.requestAnimationFrame(tick);
       }
     }
 
@@ -1181,6 +1221,7 @@ export function SignalGlobe() {
       window.cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       resizeObserver.disconnect();
+      visibilityObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
@@ -1223,6 +1264,7 @@ export function SignalGlobe() {
       starGeo.dispose();
       starMat.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
 
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -1243,6 +1285,13 @@ export function SignalGlobe() {
   useEffect(() => {
     sceneApiRef.current?.setAtmosphereColor(ambientRgb);
   }, [ambientRgb]);
+
+  useEffect(() => {
+    const canvas = mountRef.current?.querySelector('canvas');
+    if (canvas) {
+      canvas.style.touchAction = scrollPage ? 'pan-y' : 'none';
+    }
+  }, [scrollPage]);
 
   useEffect(() => {
     if (!streamNotice) return;
@@ -1322,6 +1371,19 @@ export function SignalGlobe() {
           className="w-8 h-8 rounded-[9px] bg-[#121216]/95 hover:bg-[#1A1A22] border border-[var(--once-border-strong)] text-[var(--once-text-secondary)] hover:text-[var(--once-text-primary)] flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--once-accent)]"
         >
           <RotateCcw className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setScrollPage((prev) => !prev)}
+          aria-label="Page scroll mode"
+          aria-pressed={scrollPage}
+          className={`hidden pointer-coarse:flex w-8 h-8 rounded-[9px] bg-[#121216]/95 border items-center justify-center ${
+            scrollPage
+              ? 'border-[var(--once-accent)] text-[var(--once-accent)]'
+              : 'border-[var(--once-border-strong)] text-[var(--once-text-secondary)]'
+          }`}
+        >
+          <ArrowUpDown className="w-3.5 h-3.5" />
         </button>
       </div>
 

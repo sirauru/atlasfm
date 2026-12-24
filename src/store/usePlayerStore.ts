@@ -273,7 +273,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   fetchGlobalStations: async () => {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
         const res = await fetch('/api/radio/stations?tag=all&country=ALL&q=&scope=globe');
         if (res.ok) {
@@ -284,17 +284,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
           }
         }
       } catch {
-        // Retry once after a short delay
+        /* Retry after a delay */
       }
 
-      if (attempt === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (attempt < 4) {
+        await new Promise((resolve) => setTimeout(resolve, 3000 * (attempt + 1)));
       }
     }
   },
 
   fetchStations: async (autoSelectFirst = false) => {
-    const { radioTag, countryCode, searchQuery, currentStation, globalStations } = get();
+    const { radioTag, countryCode, searchQuery, currentStation } = get();
     set({ loadingFeed: true, feedError: null });
 
     try {
@@ -314,7 +314,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
       set({
         stations: loadedStations,
-        globalStations: globalStations.length > 0 ? globalStations : loadedStations,
         loadingFeed: false,
       });
 

@@ -354,27 +354,19 @@ async function fetchJsonInBatches(
   for (let i = 0; i < urls.length; i += batchSize) {
     const chunk = urls.slice(i, i + batchSize);
     const settled = await Promise.allSettled(
-      chunk.map((url) =>
-        fetchWithTimeout(
-          url,
-          {
-            headers: {
-              Accept: 'application/json',
-              'User-Agent': 'AtlasFM/1.0 (hello@atlasfm.app)',
-            },
+      chunk.map(async (url) => {
+        const res = await fetch(url, {
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'AtlasFM/1.0 (hello@atlasfm.app)',
           },
-          timeoutMs
-        )
-      )
+          signal: AbortSignal.timeout(timeoutMs * 2),
+        });
+        return res.ok ? ((await res.json()) as Array<Record<string, unknown>>) : [];
+      })
     );
     for (const r of settled) {
-      if (r.status !== 'fulfilled' || !r.value.ok) continue;
-      try {
-        const json = (await r.value.json()) as Array<Record<string, unknown>>;
-        if (Array.isArray(json)) raw.push(...json);
-      } catch {
-        // Ignore malformed upstream chunk
-      }
+      if (r.status === 'fulfilled' && Array.isArray(r.value)) raw.push(...r.value);
     }
   }
   return raw;
@@ -571,6 +563,9 @@ app.get('/api/radio/stations', async (req, res) => {
     typeof req.query.country === 'string' ? req.query.country.trim().toUpperCase() : 'ALL';
   const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   const isGlobeScope = req.query.scope === 'globe';
+  if (isGlobeScope) {
+    res.setHeader('Cache-Control', 'public, s-maxage=1800, stale-while-revalidate=86400');
+  }
 
   const safeTag = rawTag.replace(/[^a-z0-9\- ]/g, '').slice(0, 32) || 'all';
   const safeCountry = rawCountry.replace(/[^A-Z]/g, '').slice(0, 3) || 'ALL';
@@ -594,6 +589,11 @@ app.get('/api/radio/stations', async (req, res) => {
       const listPayload = { stations: diversifyByCountry(globePayload.stations, 260) };
       radioCache.set(cacheKey, { data: listPayload, expiresAt: Date.now() + 1000 * 60 * 25 });
       res.json(listPayload);
+      return;
+    }
+
+    if (isGlobeScope) {
+      res.status(503).json({ error: 'Globe list is not ready.' });
       return;
     }
   }

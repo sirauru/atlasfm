@@ -4,6 +4,7 @@ import { AudioEngine } from './components/AudioEngine';
 import { DiscoveryCratePanel } from './components/DiscoveryCratePanel';
 import { PlayerDock } from './components/PlayerDock';
 import { ShareVinylModal } from './components/ShareVinylModal';
+import { SplashScreen } from './components/SplashScreen';
 import { TurntableDeck } from './components/TurntableDeck';
 import { Card, SegmentedControl, SkeletonBlock } from './components/once/OncePrimitives';
 import { WORLD_REGIONS, usePlayerStore } from './store/usePlayerStore';
@@ -171,6 +172,7 @@ export default function App() {
       <PlayerDock />
       <ShareVinylModal />
       <AudioEngine />
+      <SplashScreen />
     </div>
   );
 }
